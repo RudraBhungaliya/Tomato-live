@@ -1,0 +1,123 @@
+# Local stack. Development secrets only; see the README for production settings.
+x-app: &app
+  build:
+    context: .
+    target: runtime
+  image: tomato-live
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment: &env
+    APP_ENV: ${APP_ENV:-development}
+    DATABASE_URL: postgresql+asyncpg://tomato:tomato@postgres:5432/tomato
+    REDIS_URL: redis://redis:6379/0
+    JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-change-me-0123456789}
+    WEBHOOK_SECRET: ${WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+    EVAL_ENABLED: ${EVAL_ENABLED:-true}
+    SUPPORT_LLM_ENABLED: ${SUPPORT_LLM_ENABLED:-false}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  depends_on: &ready
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+
+x-worker: &worker
+  <<: *app
+  stop_grace_period: 30s
+  healthcheck:
+    test: ["CMD", "python", "-m", "app.workers.healthcheck"]
+    interval: 15s
+    timeout: 5s
+    start_period: 10s
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tomato
+      POSTGRES_PASSWORD: tomato
+      POSTGRES_DB: tomato
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tomato", "-h", "127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    # Streams hold jobs, so never evict; the append-only file survives restarts.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: [redis:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    ports: ["${API_PORT:-8000}:8000"]
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+
+  outbox_relay:
+    <<: *worker
+    command: ["python", "-m", "app.workers.outbox_relay"]
+
+  dispatch_worker:
+    <<: *worker
+    command: ["python", "-m", "app.workers.dispatch_worker"]
+
+  offer_reaper:
+    <<: *worker
+    command: ["python", "-m", "app.workers.offer_reaper"]
+
+  location_flusher:
+    <<: *worker
+    command: ["python", "-m", "app.workers.location_flusher"]
+
+  # docker compose run --rm tests
+  tests:
+    build: { context: ., target: dev }
+    profiles: [tools]
+    command: ["pytest", "-q", "-p", "no:cacheprovider"]
+    environment:
+      TEST_DATABASE_URL: postgresql+asyncpg://tomato:tomato@postgres:5432/tomato_test
+      TEST_REDIS_URL: redis://redis:6379/15
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  # docker compose run --rm simulator
+  simulator:
+    build: { context: ., target: dev }
+    profiles: [tools]
+    command: ["python", "scripts/simulator.py"]
+    environment:
+      <<: *env
+      BASE_URL: http://api:8000
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  postgres:
+  redis:
