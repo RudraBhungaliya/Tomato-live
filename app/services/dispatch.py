@@ -171,6 +171,8 @@ async def accept_offer(offer_id: UUID, rider_id: UUID) -> Order:
         order.rider_id = rider.id
         await session.flush()
         await close_pending_offers(session, order.id, OfferStatus.SUPERSEDED)
+        if rider.active_orders >= rider.capacity:
+            await _lapse_open_offers(session, rider.id)
         notify_rider(session, rider.id)
         await apply_transition(
             session,
@@ -184,6 +186,25 @@ async def accept_offer(offer_id: UUID, rider_id: UUID) -> Order:
     OFFERS.labels("accepted").inc()
     ASSIGN_LATENCY.observe(waited)
     return order
+
+
+async def _lapse_open_offers(session, rider_id: UUID) -> None:
+    """A full rider cannot take these, so let the reaper move those orders on right away.
+
+    They belong to orders we have not locked, hence SKIP LOCKED: waiting here could deadlock
+    with another accept. An offer that is skipped simply runs out its normal time.
+    """
+    open_ids = await session.scalars(
+        select(DispatchOffer.id)
+        .where(DispatchOffer.rider_id == rider_id, DispatchOffer.status == "PENDING")
+        .with_for_update(key_share=True, skip_locked=True)
+    )
+    await session.execute(
+        update(DispatchOffer)
+        .where(DispatchOffer.id.in_(list(open_ids)))
+        .values(expires_at=func.clock_timestamp())
+        .execution_options(synchronize_session=False)
+    )
 
 
 async def decline_offer(offer_id: UUID, rider_id: UUID) -> DispatchOffer:

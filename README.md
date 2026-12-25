@@ -53,7 +53,7 @@ Only the payment webhook can confirm an order, and only an accepted offer can as
 
 Each round offers the order to the 3 best riders within 3 km for 30 seconds. The first to accept
 wins. If nobody does, the next round doubles the radius, up to 15 km. Riders who declined are not
-asked again. With no riders around, it retries with a growing delay of up to 30 seconds.
+asked again. When a rider reaches capacity, their other offers lapse at once. With no riders around, it retries with a growing delay of up to 30 seconds.
 
 ### What happens when things fail
 
