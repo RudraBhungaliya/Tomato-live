@@ -198,6 +198,18 @@ All amounts (`total`, prices) are integers in **paise**. All errors share one en
   - `READY` → offer seen by rider: **p50 70 ms, p95 116 ms, p99 126 ms**
   - `READY` → assigned: **p50 95 ms, p95 141 ms, p99 161 ms**
 
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| Port 8000 is already allocated | Move the API and rebuild the dashboard for it: `API_PORT=8001 VITE_API_URL=http://127.0.0.1:8001 docker compose up --build -d --wait` |
+| Port 3000 is already allocated | Stop the other program, often a leftover `npm run dev`. The dashboard port is fixed in `docker-compose.yml`. |
+| `/health/ready` is `503` with a failing `redis` check | See `docker compose ps redis` and `docker compose logs redis`. Services reconnect on their own, and orders wait in the outbox meanwhile. |
+| Redis or Postgres connection refused when running Python outside Docker | Compose does not publish ports 6379 and 5432. Run it in a container, or point `REDIS_URL` and `DATABASE_URL` at your own servers. |
+| Live tracking arrives in bursts or not at all | Something is buffering the stream. Use `curl -N`; behind a proxy, turn off response buffering (nginx: `proxy_buffering off`) and allow more than 15 s of silence. |
+| An order stays `READY` without offers | No free rider nearby has sent a location in the last 60 s. Send one, or create actors with `near`. |
+| The browser reports a CORS error | Add the dashboard's exact origin to `CORS_ORIGINS`. |
+
 ## Production Checklist
 
 Set `APP_ENV=production`. Startup validation in `app/config.py` fails closed if any dev default, `EVAL_ENABLED=true`, or wildcard `CORS_ORIGINS` remains.
