@@ -2,6 +2,10 @@ import L from "leaflet";
 import { type ReactNode, useEffect } from "react";
 import { MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
 
+// Other providers bring their own style, so only the default light tiles are darkened.
+const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const TILES: string = import.meta.env.VITE_TILE_URL || OSM;
+
 export type Point = [number, number];
 export const CITY: Point = [12.9716, 77.5996];
 
@@ -95,9 +99,9 @@ export function CityMap({ children, zoom = 13 }: { children: ReactNode; zoom?: n
   return (
     <MapContainer center={CITY} zoom={zoom} zoomControl={false} className="isolate">
       <TileLayer
-        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        url={TILES}
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        className="dark-tiles"
+        className={TILES === OSM ? "dark-tiles" : undefined}
         maxZoom={19}
       />
       <KeepSized />
