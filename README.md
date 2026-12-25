@@ -259,3 +259,8 @@ is short and is not a capacity test, so load test on your own infrastructure bef
 - No read replica routing; every query goes to the primary.
 - Partitions are created automatically, but dropping old ones is left to you.
 - A rider cannot hand back an accepted order; an admin has to cancel it.
+
+## Contributors
+
+- [Rudra Bhungaliya](https://github.com/RudraBhungaliya)
+- [Claude](https://github.com/claude), co-author, through [Claude Code](https://claude.com/claude-code)
