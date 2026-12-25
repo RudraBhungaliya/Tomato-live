@@ -41,13 +41,30 @@ jobs:
       - run: ruff check .
       - run: pytest -q
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
   stack:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Start the full stack
-        run: docker compose up --build --wait --wait-timeout 180 api outbox_relay dispatch_worker offer_reaper location_flusher
+        run: docker compose up --build --wait --wait-timeout 180 api outbox_relay dispatch_worker offer_reaper location_flusher web
       - name: Simulate traffic and check for double assignment
         run: docker compose run --rm simulator python scripts/simulator.py --orders 60 --riders 30
       - if: failure()
