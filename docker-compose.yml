@@ -97,9 +97,26 @@ services:
     <<: *worker
     command: ["python", "-m", "app.workers.location_flusher"]
 
+  web:
+    build:
+      context: web
+      args:
+        API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+    image: tomato-live-web
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:3000:8080"]
+    depends_on:
+      api: { condition: service_healthy }
+
   # docker compose run --rm tests
   tests:
     build: { context: ., target: dev }
+    image: tomato-live-dev
+    pull_policy: build  # `docker compose build` skips profiles; never run stale code
     profiles: [tools]
     command: ["pytest", "-q", "-p", "no:cacheprovider"]
     environment:
@@ -112,6 +129,8 @@ services:
   # docker compose run --rm simulator
   simulator:
     build: { context: ., target: dev }
+    image: tomato-live-dev
+    pull_policy: build  # `docker compose build` skips profiles; never run stale code
     profiles: [tools]
     command: ["python", "scripts/simulator.py", "--pace", "demo"]
     environment:

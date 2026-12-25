@@ -6,6 +6,7 @@ which would quietly turn twenty parallel requests into a queue.
 """
 
 import asyncio
+import random
 import time
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -110,6 +111,7 @@ async def run_race(riders: int) -> RaceResult:
             return Racer(rider=rider["name"], status=response.status_code, code=code, ms=ms)
 
         entries = zip(actors["riders"], offer_ids, strict=True)
+        entries = random.sample(list(entries), riders)  # no rider starts first every time
         tasks = [asyncio.create_task(accept(r, o)) for r, o in entries]
         await asyncio.sleep(0)
         began = time.perf_counter()
