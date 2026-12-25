@@ -48,8 +48,27 @@ async def test_rider_cannot_exceed_capacity_by_accepting_in_parallel(client, set
     await execute("UPDATE riders SET capacity = 2")
     [rider] = world.riders
     responses = await asyncio.gather(*(world.accept(rider, o) for o in await world.offers(rider)))
-    assert Counter(map(code, responses)) == {"WON": 2, "RIDER_AT_CAPACITY": 3}
+    outcomes = Counter(map(code, responses))
+    assert outcomes.pop("WON") == 2
+    assert set(outcomes) <= {"RIDER_AT_CAPACITY", "OFFER_EXPIRED"}
     assert await scalar("SELECT active_orders FROM riders") == 2
+
+
+async def test_orders_waiting_on_a_rider_who_fills_up_move_on_at_once(client):
+    world = await World.create(client, riders=1)
+    [rider] = world.riders
+    await execute("UPDATE riders SET capacity = 2")
+    for _ in range(2):
+        await world.offered_order()
+    await execute("UPDATE riders SET capacity = 1")
+    first, second = await world.offers(rider)
+    assert (await world.accept(rider, first)).status_code == 200
+    assert await world.offers(rider) == []
+    assert await expire_offers() == 1  # without waiting for the 30 second timeout
+    assert (
+        await scalar("SELECT payload->>'order_id' FROM outbox_events WHERE published_at IS NULL")
+        == second["order_id"]
+    )
 
 
 async def test_retrying_an_accept_returns_the_same_result(world):
