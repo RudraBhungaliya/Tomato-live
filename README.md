@@ -58,6 +58,20 @@ curl -fsS -X POST $API/api/orders -H "Authorization: Bearer $TOKEN" \
 
 The order is `PLACED` with payment `PENDING`. `POST /api/eval/orders/:id/pay` plays the payment provider, after which the restaurant can accept it.
 
+### Dashboard Development
+
+`docker compose up` already serves the built dashboard. To work on `web/` with live reload, use Node 24 (as its image does) and free port 3000 first:
+
+```bash
+docker compose up -d --wait
+docker compose stop web
+cd web
+npm ci
+npm run dev
+```
+
+Open http://localhost:3000/#tower for the control tower. The dashboard calls `http://127.0.0.1:8000` unless you set `VITE_API_URL`. If Vite picks another port, add that origin to `CORS_ORIGINS`, since the API only allows port 3000 by default. `npm test` runs the unit tests and `npm run build` type-checks and builds.
+
 ### Checklist After Startup
 
 ```bash
