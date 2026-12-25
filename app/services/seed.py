@@ -13,6 +13,16 @@ from app.state_machine import Role
 
 NAMESPACE = UUID("7f1f0a52-8f0b-4d53-9b3e-0d6f5e3a1c77")
 MENU = [("Margherita Pizza", 29900), ("Paneer Tikka", 24900), ("Masala Dosa", 12900)]
+EXTRA_DISHES = {  # the first kitchen's menu is part of the evaluation contract, so it stays as is
+    "Indiranagar Tandoor": [("Butter Naan", 5900), ("Dal Makhani", 21900), ("Mango Lassi", 9900)],
+    "Koramangala Curry Co": [
+        ("Chana Masala", 17900),
+        ("Veg Biryani", 22900),
+        ("Gulab Jamun", 8900),
+    ],
+    "Malleshwaram Dosa House": [("Idli Vada", 8900), ("Rava Dosa", 13900), ("Filter Coffee", 4900)],
+    "Jayanagar Pizza Works": [("Farmhouse Pizza", 34900), ("Garlic Bread", 14900), ("Cola", 5900)],
+}
 # The first one is the kitchen returned as restaurant_detail.
 KITCHENS = [
     ("Tomato Test Kitchen", 12.9716, 77.5946),
@@ -79,7 +89,7 @@ async def eval_actors(rider_count: int, prefix: str = "eval") -> dict:
                     "price": price,
                 }
                 for n, id in enumerate(kitchen_ids)
-                for dish, price in MENU
+                for dish, price in MENU + EXTRA_DISHES.get(KITCHENS[n][0], [])
             ],
         )
         found = {
