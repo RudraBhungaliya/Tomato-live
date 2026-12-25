@@ -7,7 +7,15 @@ from app.db import read_session, transaction
 from app.errors import forbidden, not_found
 from app.models import DispatchOffer, Order, Restaurant, Rider
 from app.routes.orders import SSE_HEADERS
-from app.schemas import AvailabilityIn, LocationIn, OfferOut, OrderOut, RestaurantOut, RiderOut
+from app.schemas import (
+    AvailabilityIn,
+    LocationIn,
+    OfferList,
+    OfferOut,
+    OrderOut,
+    RestaurantOut,
+    RiderOut,
+)
 from app.security import Principal, current_principal, stream_principal
 from app.services import dispatch, locations
 from app.services.orders import lock_rider
@@ -19,7 +27,7 @@ router = APIRouter(prefix="/api/riders/{rider_id}", tags=["riders"])
 
 def offer_out(offer: DispatchOffer, order: Order, restaurant: Restaurant) -> OfferOut:
     return OfferOut(
-        id=offer.id,
+        offer_id=offer.id,
         order_id=offer.order_id,
         rider_id=offer.rider_id,
         status=offer.status,
@@ -76,8 +84,8 @@ async def set_availability(body: AvailabilityIn, rider_id: UUID = Depends(self_o
 
 
 @router.get("/offers")
-async def list_offers(rider_id: UUID = Depends(self_or_admin)) -> list[OfferOut]:
-    return [offer_out(*row) for row in await dispatch.open_offers(rider_id)]
+async def list_offers(rider_id: UUID = Depends(self_or_admin)) -> OfferList:
+    return OfferList(offers=[offer_out(*row) for row in await dispatch.open_offers(rider_id)])
 
 
 @router.get("/offers/stream", response_class=StreamingResponse)

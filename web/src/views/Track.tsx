@@ -147,7 +147,7 @@ function Tracked(props: { orderId: string; token: string; restaurants: Restauran
 
   const state = useStream(`/api/orders/${orderId}/track`, token, {
     snapshot: (o: Order) => setOrder(o),
-    order: () => void refresh(),
+    status: () => void refresh(),
     location: (data: Location) => setPing({ at: Date.now(), data }),
     end: () => void refresh(),
   });

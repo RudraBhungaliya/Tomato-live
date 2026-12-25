@@ -91,7 +91,7 @@ class World:
     async def offers(self, rider: dict) -> list[dict]:
         response = await self.client.get(f"/api/riders/{rider['id']}/offers", headers=auth(rider))
         assert response.status_code == 200, response.text
-        return response.json()
+        return response.json()["offers"]
 
     async def offered_order(self) -> dict:
         """A READY order offered to every located rider, up to the fanout."""
@@ -104,7 +104,7 @@ class World:
 
     async def accept(self, rider: dict, offer: dict) -> Response:
         return await self.client.post(
-            f"/api/riders/{rider['id']}/offers/{offer['id']}/accept", headers=auth(rider)
+            f"/api/riders/{rider['id']}/offers/{offer['offer_id']}/accept", headers=auth(rider)
         )
 
     async def get(self, order: dict) -> dict:

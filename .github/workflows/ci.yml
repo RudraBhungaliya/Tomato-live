@@ -65,6 +65,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Start the full stack
         run: docker compose up --build --wait --wait-timeout 180 api outbox_relay dispatch_worker offer_reaper location_flusher web
+      - name: Check the evaluation contract over HTTP
+        run: docker compose run --rm simulator python scripts/check_contract.py
       - name: Simulate traffic and check for double assignment
         run: docker compose run --rm simulator python scripts/simulator.py --orders 60 --riders 30
       - if: failure()

@@ -165,7 +165,7 @@ async def test_declining_moves_on_only_when_everyone_has_answered(world):
     for left, rider in zip((2, 1, 0), world.riders, strict=True):
         [offer] = await world.offers(rider)
         response = await world.client.post(
-            f"/api/riders/{rider['id']}/offers/{offer['id']}/decline", headers=auth(rider)
+            f"/api/riders/{rider['id']}/offers/{offer['offer_id']}/decline", headers=auth(rider)
         )
         assert response.status_code == 204
         assert await scalar(pending) == (0 if left else 1)
@@ -225,7 +225,7 @@ async def test_riders_cannot_act_for_each_other(world):
     first, second, _ = world.riders
     [offer] = await world.offers(first)
     stolen = await world.client.post(
-        f"/api/riders/{first['id']}/offers/{offer['id']}/accept", headers=auth(second)
+        f"/api/riders/{first['id']}/offers/{offer['offer_id']}/accept", headers=auth(second)
     )
     assert stolen.status_code == 403
     assert (await world.accept(second, offer)).status_code == 404

@@ -57,7 +57,7 @@ function TimeoutLab(props: {
       setEvents(await api<OrderEvent[]>(`/api/orders/${orderId}/timeline`, { token }));
       const current = actors.riders.find((r) => r.id === riderId);
       if (!current) return;
-      const open = await api<Offer[]>(`/api/riders/${current.id}/offers`, { token: current.token });
+      const { offers: open } = await api<{ offers: Offer[] }>(`/api/riders/${current.id}/offers`, { token: current.token });
       const mine = open.find((o) => o.order_id === orderId);
       if (mine) setOffer(mine); // an expired one stays on screen, so it can be accepted late
     },
@@ -91,7 +91,7 @@ function TimeoutLab(props: {
   const accept = async () => {
     if (!offer || !rider) return;
     try {
-      await post(`/api/riders/${rider.id}/offers/${offer.id}/accept`, rider.token);
+      await post(`/api/riders/${rider.id}/offers/${offer.offer_id}/accept`, rider.token);
       setResult({ tone: "live", status: 200, text: `${names.get(rider.id)} has the order.` });
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;

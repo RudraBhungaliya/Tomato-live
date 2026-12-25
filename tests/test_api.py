@@ -150,3 +150,34 @@ async def test_eval_routes_do_not_exist_when_disabled(settings):
     assert "/api/eval/actors" in app.openapi()["paths"]
     settings(eval_enabled=False)
     assert "/api/eval/actors" not in create_app().openapi()["paths"]
+
+
+async def test_eval_actors_honours_the_requested_counts(client):
+    asked = {"riders": 7, "restaurants": 6, "customers": 3}
+    body = (await client.post("/api/eval/actors", json=asked)).json()
+    assert {kind: len(body[kind]) for kind in asked} == asked
+    for kind in asked:
+        assert len({actor["id"] for actor in body[kind]}) == asked[kind]
+    assert all(rider["capacity"] == 2 for rider in body["riders"])
+    assert (await client.post("/api/eval/actors", json={"riders": 0})).status_code == 422
+
+    # Every id and token works: any customer can order from any kitchen, whose owner sees it.
+    kitchen, customer = body["restaurants"][5], body["customers"][2]
+    order = await client.post(
+        "/api/orders",
+        json={
+            "restaurant_id": kitchen["id"],
+            "items": [{"menu_item_id": kitchen["menu"][0]["id"], "quantity": 1}],
+            "delivery_address": "12 MG Road",
+        },
+        headers=auth(customer),
+    )
+    assert order.status_code == 201
+    seen = await client.get(f"/api/orders/{order.json()['id']}", headers=auth(kitchen))
+    assert seen.status_code == 200
+
+
+async def test_eval_actors_defaults(client):
+    body = (await client.post("/api/eval/actors")).json()
+    assert [len(body[k]) for k in ("riders", "restaurants", "customers")] == [5, 5, 2]
+    assert len((await client.post("/api/eval/actors?riders=9")).json()["riders"]) == 9

@@ -87,8 +87,8 @@ export function Rider(props: {
     });
   const answer = (offer: Offer, reply: "accept" | "decline") =>
     run(async () => {
-      setOffers((all) => all.filter((o) => o.id !== offer.id));
-      await post(`/api/riders/${rider.id}/offers/${offer.id}/${reply}`, rider.token);
+      setOffers((all) => all.filter((o) => o.offer_id !== offer.offer_id));
+      await post(`/api/riders/${rider.id}/offers/${offer.offer_id}/${reply}`, rider.token);
     });
 
   const offer = online ? offers.find((o) => secondsUntil(o.expires_at, now) > 0) : undefined;

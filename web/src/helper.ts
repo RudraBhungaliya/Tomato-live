@@ -92,9 +92,9 @@ export function useDemoHelper(options: {
       });
       if (order.status !== "READY" || waited < 2_500) return;
       for (const rider of free) {
-        const offers = await api<Offer[]>(`/api/riders/${rider.id}/offers`, { token: rider.token });
+        const { offers } = await api<{ offers: Offer[] }>(`/api/riders/${rider.id}/offers`, { token: rider.token });
         const offer = offers.find((o) => o.order_id === id);
-        if (offer) return void (await post(`/api/riders/${rider.id}/offers/${offer.id}/accept`, rider.token));
+        if (offer) return void (await post(`/api/riders/${rider.id}/offers/${offer.offer_id}/accept`, rider.token));
       }
       return;
     }
@@ -117,12 +117,12 @@ export function useDemoHelper(options: {
 
   /** Refuse other people's orders early; ignoring them would hold those up for 30 seconds. */
   const declineOthers = async (rider: Actor) => {
-    const offers = await api<Offer[]>(`/api/riders/${rider.id}/offers`, { token: rider.token });
+    const { offers } = await api<{ offers: Offer[] }>(`/api/riders/${rider.id}/offers`, { token: rider.token });
     const foreign = offers.filter(
       (o) => !orderIds.includes(o.order_id) && Date.now() - Date.parse(o.created_at) > GRACE,
     );
     for (const offer of foreign)
-      await post(`/api/riders/${rider.id}/offers/${offer.id}/decline`, rider.token);
+      await post(`/api/riders/${rider.id}/offers/${offer.offer_id}/decline`, rider.token);
   };
 
   usePoll(

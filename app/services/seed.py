@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from app.db import transaction
 from app.models import MenuItem, Restaurant, Rider, User
+from app.schemas import RestaurantDetail
 from app.security import create_token
 from app.state_machine import Role
 
@@ -33,6 +34,12 @@ KITCHENS = [
 ]
 
 
+def _kitchens(count: int) -> list[tuple[str, float, float]]:
+    """The named ones, then as many plain ones as were asked for, in a row across the city."""
+    more = range(len(KITCHENS) + 1, count + 1)
+    return KITCHENS + [(f"Test Kitchen {n:03d}", 12.95 + 0.001 * n, 77.59) for n in more]
+
+
 def _id(name: str) -> UUID:
     return uuid5(NAMESPACE, name)
 
@@ -56,13 +63,17 @@ def _actor(user: dict) -> dict:
     }
 
 
-async def eval_actors(rider_count: int, prefix: str = "eval") -> dict:
-    customer = _user("eval-customer", Role.CUSTOMER)
+async def eval_actors(
+    rider_count: int, kitchen_count: int = 5, customer_count: int = 1, prefix: str = "eval"
+) -> dict:
+    # Ids of the first customer and kitchen predate the others and must not change.
+    names = ["eval-customer", *(f"eval-customer-{n:03d}" for n in range(2, customer_count + 1))]
+    customers = [_user(name, Role.CUSTOMER) for name in names]
     owner = _user("eval-restaurant", Role.RESTAURANT)
     admin = _user("eval-admin", Role.ADMIN)
     riders = [_user(f"{prefix}-rider-{n:03d}", Role.RIDER) for n in range(1, rider_count + 1)]
-    # Ids of the first kitchen predate the others and must not change.
-    kitchen_ids = [_id("restaurant"), *(_id(name) for name, *_ in KITCHENS[1:])]
+    kitchens = _kitchens(kitchen_count)
+    kitchen_ids = [_id("restaurant"), *(_id(name) for name, *_ in kitchens[1:])]
 
     async with transaction() as session:
         await session.execute(text("SELECT pg_advisory_xact_lock(hashtext('eval_actors'))"))
@@ -70,13 +81,13 @@ async def eval_actors(rider_count: int, prefix: str = "eval") -> dict:
         async def ensure(model, rows):
             await session.execute(pg_insert(model).values(rows).on_conflict_do_nothing())
 
-        await ensure(User, [customer, owner, admin, *riders])
+        await ensure(User, [*customers, owner, admin, *riders])
         await ensure(Rider, [{"id": r["id"], "name": r["name"]} for r in riders])
         await ensure(
             Restaurant,
             [
                 {"id": id, "owner_id": owner["id"], "name": name, "lat": lat, "lng": lng}
-                for id, (name, lat, lng) in zip(kitchen_ids, KITCHENS, strict=True)
+                for id, (name, lat, lng) in zip(kitchen_ids, kitchens, strict=True)
             ],
         )
         await ensure(
@@ -89,7 +100,7 @@ async def eval_actors(rider_count: int, prefix: str = "eval") -> dict:
                     "price": price,
                 }
                 for n, id in enumerate(kitchen_ids)
-                for dish, price in MENU + EXTRA_DISHES.get(KITCHENS[n][0], [])
+                for dish, price in MENU + EXTRA_DISHES.get(kitchens[n][0], [])
             ],
         )
         found = {
@@ -100,12 +111,24 @@ async def eval_actors(rider_count: int, prefix: str = "eval") -> dict:
                 .options(selectinload(Restaurant.menu))
             )
         }
+        capacity = dict(
+            (
+                await session.execute(
+                    select(Rider.id, Rider.capacity).where(Rider.id.in_([r["id"] for r in riders]))
+                )
+            ).all()
+        )
 
+    owner_token = create_token(owner["id"], owner["role"])
     return {
-        "customer": _actor(customer),
+        "customers": [_actor(c) for c in customers],
+        "customer": _actor(customers[0]),
         "restaurant": {**_actor(owner), "restaurant_id": kitchen_ids[0]},
         "admin": _actor(admin),
-        "riders": [_actor(r) for r in riders],
+        "riders": [{**_actor(r), "capacity": capacity[r["id"]]} for r in riders],
         "restaurant_detail": found[kitchen_ids[0]],
-        "restaurants": [found[id] for id in kitchen_ids],
+        "restaurants": [
+            {**RestaurantDetail.model_validate(found[id]).model_dump(), "token": owner_token}
+            for id in kitchen_ids[:kitchen_count]
+        ],
     }

@@ -10,7 +10,7 @@ from sqlalchemy import func, update
 from app.db import read_session, transaction
 from app.errors import not_found
 from app.models import DispatchOffer, Order
-from app.schemas import PaymentData, PaymentWebhook, RestaurantDetail, WebhookResult
+from app.schemas import EvalCounts, PaymentData, PaymentWebhook, RestaurantDetail, WebhookResult
 from app.security import sign_webhook, verify_webhook
 from app.services.orders import lock_order
 from app.services.payments import process_payment
@@ -27,24 +27,46 @@ class Actor(BaseModel):
     token: str
 
 
+class RiderActor(Actor):
+    capacity: int
+
+
 class RestaurantActor(Actor):
     restaurant_id: UUID
 
 
+class Kitchen(RestaurantDetail):
+    """`id` is the restaurant to order from; `token` signs in as its owner."""
+
+    token: str
+
+
 class Actors(BaseModel):
+    riders: list[RiderActor]
+    restaurants: list[Kitchen]
+    customers: list[Actor]
+    admin: Actor
+    # The first of each, for callers that need only one.
     customer: Actor
     restaurant: RestaurantActor
-    admin: Actor
-    riders: list[Actor]
     restaurant_detail: RestaurantDetail
-    restaurants: list[RestaurantDetail]
 
 
-@router.get("/actors")
-@router.post("/actors", include_in_schema=False)
-async def actors(riders: int = Query(5, ge=1, le=500)) -> Actors:
-    """Idempotent: the same accounts are returned every time."""
-    return Actors.model_validate(await eval_actors(riders), from_attributes=True)
+@router.post("/actors")
+async def create_actors(
+    body: EvalCounts | None = None, riders: int | None = Query(None, ge=1, le=500)
+) -> Actors:
+    """Idempotent: the same accounts are returned every time. The body wins over the query."""
+    counts = body or EvalCounts()
+    if riders and "riders" not in counts.model_fields_set:
+        counts.riders = riders
+    found = await eval_actors(counts.riders, counts.restaurants, counts.customers)
+    return Actors.model_validate(found, from_attributes=True)
+
+
+@router.get("/actors", include_in_schema=False)
+async def get_actors(riders: int = Query(5, ge=1, le=500)) -> Actors:
+    return await create_actors(None, riders)
 
 
 @router.post("/orders/{order_id}/pay")

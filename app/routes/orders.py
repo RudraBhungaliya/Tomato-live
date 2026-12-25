@@ -83,7 +83,10 @@ async def stream_order(
     last_event_id: Annotated[int | None, Header(ge=0)] = None,
     principal: Principal = Depends(stream_principal),
 ):
-    """Server-sent events: `snapshot`, `order`, `location`, `end`. Resumes from Last-Event-ID."""
+    """Server-sent events: `snapshot`, `status`, `location`, `end`. Resumes from Last-Event-ID.
+
+    A new stream opens with the whole order as `snapshot` and its latest change as `status`.
+    """
     async with read_session() as session:  # fail with a normal 403/404 before streaming
         await orders.get_order(session, order_id, principal)
     return StreamingResponse(

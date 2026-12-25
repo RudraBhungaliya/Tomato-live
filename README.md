@@ -13,6 +13,7 @@ moment, and it is never given to two riders.
 docker compose up --build -d --wait
 docker compose run --rm simulator    # 100 riders deliver 200 orders in about 3 minutes
 docker compose run --rm tests        # full test suite against real Postgres and Redis
+docker compose run --rm simulator python scripts/check_contract.py    # the API contract, over HTTP
 ```
 
 Open http://127.0.0.1:3000 for the dashboard, http://127.0.0.1:8000/docs for the API. Both are
@@ -162,15 +163,15 @@ Interactive docs are at `/docs`. The main endpoints:
 | `POST /api/restaurants` | admin |
 | `POST /api/orders` (optional `Idempotency-Key`) | customer |
 | `GET /api/orders`, `/{id}`, `/{id}/timeline` | people on the order |
-| `GET /api/orders/{id}/track` (SSE) | people on the order |
+| `GET /api/orders/{id}/track` (SSE: `snapshot`, `status`, `location`, `end`) | people on the order |
 | `POST /api/orders/{id}/status`, `POST /{id}/cancel` | depends on the state |
 | `POST /api/riders/{id}/location`, `PATCH /{id}/availability` | that rider |
-| `GET /api/riders/{id}/offers`, `/offers/stream` (SSE) | that rider |
+| `GET /api/riders/{id}/offers` (`{"offers": [{"offer_id", "order_id", ...}]}`), `/offers/stream` (SSE) | that rider |
 | `POST /api/riders/{id}/offers/{offer_id}/accept`, `/decline` | that rider |
 | `POST /api/payments/webhook` | signed by the provider |
 | `POST /api/support/ask` | people on the order |
 | `GET /api/ops/overview`, `/api/ops/stream` (SSE) | admin |
-| `POST /api/eval/actors?riders=N` | only with `EVAL_ENABLED=true` |
+| `POST /api/eval/actors` (optional `{"riders": 5, "restaurants": 5, "customers": 2}`) | only with `EVAL_ENABLED=true` |
 
 Amounts, including `total`, are integers in paise. Every error looks like this:
 
@@ -224,6 +225,7 @@ Set `APP_ENV=production`. The process then refuses to start with the development
 test webhook secret, `EVAL_ENABLED=true`, or a wildcard CORS origin. `.env.example` and
 `app/config.py` list all settings.
 
+- **Image:** `docker build --target runtime .` leaves out the tests and tools that the local image has.
 - **Migrations:** run `alembic upgrade head` as a job before each deploy. Nothing creates tables at startup.
 - **First admin:** `ADMIN_PASSWORD=... python -m app.cli create-admin you@example.com`
 - **Load balancer:** route `/api/payments/webhook` and the SSE paths to their own API pools if you
