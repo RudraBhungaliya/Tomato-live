@@ -116,6 +116,34 @@ Schema lives in `migrations/versions/0001_initial.py` and `migrations/versions/0
 
 ---
 
+## Live Tracking Events
+
+`GET /api/orders/:id/track` is a Server-Sent Events stream for the order's participants and admins. Send the JWT as a bearer token, or as `?access_token=` from a browser `EventSource`.
+
+| Event | `id` | `data` |
+|---|---|---|
+| `snapshot` | yes | The whole order, as in `GET /api/orders/:id`. First event of a new stream; not sent when resuming. |
+| `status` | yes | One order event: `id`, `type`, `status`, `actor`, `data`, `created_at`. `type` says what happened, so `status` can repeat (an accepted offer leaves the order `READY`). |
+| `location` | no | `rider_id`, `lat`, `lng`, `speed_kmh`, `distance_km`, `eta_seconds`, and `at` (Unix time) on live pings. Starts once a rider is assigned. |
+| `end` | no | `{"status": "DELIVERED"}` or `{"status": "CANCELLED"}`, then the stream closes. |
+| `server_shutdown` | no | `{}`, with a `retry` hint. Sent on a deploy or when the token expires; reconnect to continue. |
+
+```text
+id: 9535
+event: status
+data: {"id": 9535, "type": "OFFER_ACCEPTED", "status": "READY", "actor": "RIDER", "data": {"rider_id": "...", "rider_name": "..."}, "created_at": "2026-12-25T16:28:17.988868Z"}
+
+event: location
+data: {"rider_id": "...", "lat": 23.021, "lng": 72.571, "at": 1798216099.03, "speed_kmh": 25.0, "distance_km": 1.66, "eta_seconds": 239}
+```
+
+- **Resuming:** `Last-Event-ID` replays every `status` event after that id. Positions are not replayed; the last known one is sent instead.
+- **ETA:** via the restaurant until pickup, then straight to the customer. `distance_km` and `eta_seconds` are `null` after pickup if the order has no delivery coordinates.
+- **Keep-alive:** a `: keep-alive` comment after 15 quiet seconds.
+- **Visibility:** customers and riders do not receive dispatch internals such as `OFFER_SENT`.
+
+---
+
 ## Key Engineering Trade-offs
 
 | Decision | Chosen Approach | Alternative Considered | Why |
