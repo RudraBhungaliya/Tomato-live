@@ -16,13 +16,11 @@ from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
 from redis.exceptions import RedisError
-from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.db import read_session
 from app.logs import describe, get_logger
 from app.metrics import SSE_ACTIVE
-from app.models import OrderEvent
 from app.redis_client import make_redis, order_channel, rider_channel, rider_location_channel
 from app.schemas import OrderEventOut, OrderOut, Overview
 from app.security import Principal
@@ -185,12 +183,10 @@ async def order_stream(
         async with read_session() as session:
             pickup = await pickup_point(session, order_id)
             if last_event_id is None:
-                last_event_id = await session.scalar(
-                    select(func.coalesce(func.max(OrderEvent.id), 0)).where(
-                        OrderEvent.order_id == order_id
-                    )
-                )
                 order = await get_order(session, order_id, principal)
+                history = await events_after(session, order, 0, principal.role)
+                # One back, so that the latest change follows as the first `status`.
+                last_event_id = history[-1].id - 1 if history else 0
                 yield frame("snapshot", OrderOut.model_validate(order), last_event_id)
         while True:
             async with read_session() as session:
@@ -198,7 +194,7 @@ async def order_stream(
                 events = await events_after(session, order, last_event_id, principal.role)
             for event in events:
                 last_event_id = event.id
-                yield frame("order", OrderEventOut.model_validate(event), event.id)
+                yield frame("status", OrderEventOut.model_validate(event), event.id)
             if order.status in TERMINAL:
                 yield frame("end", {"status": order.status})
                 return
@@ -236,7 +232,7 @@ async def rider_stream(rider_id: UUID, principal: Principal) -> AsyncIterator[st
         sent = None
         while True:
             offers = [offer_out(*row) for row in await open_offers(rider_id)]
-            current = [o.id for o in offers]
+            current = [o.offer_id for o in offers]
             if current != sent:
                 yield frame("offers", offers)
                 sent = current

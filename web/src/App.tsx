@@ -43,9 +43,11 @@ const VIEWS = [
 ] as const satisfies { id: string; role: Role; label: string; icon: LucideIcon }[];
 type View = (typeof VIEWS)[number];
 
-// The simulator moves riders 1 to 100. The helper has its own, and one more is you.
+// The simulator moves riders 1 to 100. After those, every browser gets a crew of its own: nine
+// helpers and you. Browsers sharing riders would answer each other's offers.
 const SIMULATED = 100;
 const HELPERS = 9;
+const CREWS = 10;
 
 const hashView = (): View | undefined => VIEWS.find((v) => `#${v.id}` === window.location.hash);
 const go = (id: View["id"]) => {
@@ -71,7 +73,7 @@ export function App() {
     try {
       const config = await api<{ eval_enabled: boolean }>("/api/ops/config");
       if (config.eval_enabled) {
-        const all = await post<Actors>(`/api/eval/actors?riders=${SIMULATED + HELPERS + 1}`);
+        const all = await post<Actors>(`/api/eval/actors?riders=${SIMULATED + CREWS * (HELPERS + 1)}`);
         setActors(all);
         setRestaurants(all.restaurants);
         setMode("demo");
@@ -104,10 +106,9 @@ export function App() {
   });
   const online = overview?.online_riders ?? 0;
 
-  const helpers = useMemo(
-    () => actors?.riders.slice(SIMULATED, SIMULATED + HELPERS) ?? [],
-    [actors],
-  );
+  const [crew] = useStored("tomato.crew", Math.floor(Math.random() * CREWS));
+  const first = SIMULATED + crew * (HELPERS + 1);
+  const helpers = useMemo(() => actors?.riders.slice(first, first + HELPERS) ?? [], [actors, first]);
   // The helper steps aside for whichever role you take over.
   const roles = { kitchen: !cooking, rider: !riding };
   useDemoHelper({ actors, riders: helpers, orderIds: mine, roles, cruising });
@@ -144,7 +145,7 @@ export function App() {
         : role === "RESTAURANT"
           ? actors.restaurant
           : role === "RIDER"
-            ? actors.riders.at(-1)!
+            ? actors.riders[first + HELPERS]!
             : actors.admin;
   const surge = overview?.surge_multiplier ?? 1;
 

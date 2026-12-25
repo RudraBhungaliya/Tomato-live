@@ -17,11 +17,14 @@ import random
 import sys
 import time
 from collections import Counter
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import httpx
 
 from app.security import sign_webhook
 
+LEFTOVER_AGE = timedelta(minutes=10)
 PACES = {
     # orders per second, seconds between pings, seconds for a full trip
     "fast": (10, 2, 1),
@@ -53,7 +56,13 @@ class Simulation:
         if actor:
             headers["Authorization"] = f"Bearer {actor['token']}"
         for attempt in range(5):
-            response = await self.client.request(method, path, headers=headers, **kwargs)
+            try:
+                response = await self.client.request(method, path, headers=headers, **kwargs)
+            except httpx.TransportError:  # every call here is safe to repeat
+                if attempt == 4:
+                    raise
+                await asyncio.sleep(0.2)
+                continue
             if response.status_code not in (429, 503):
                 break
             await asyncio.sleep(float(response.headers.get("Retry-After", 1)) + attempt)
@@ -103,23 +112,29 @@ class Simulation:
         headers = {"Authorization": f"Bearer {rider['token']}"}
         seen: set[str] = set()
         while not self.done.is_set():
-            async with self.client.stream("GET", path, headers=headers, timeout=None) as response:
-                response.raise_for_status()
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: ["):
-                        continue
-                    for offer in json.loads(line[6:]):
-                        # Leave orders created elsewhere, such as in the dispatch lab, alone.
-                        if offer["id"] in seen or offer["order_id"] not in self.ready_at:
-                            continue
-                        seen.add(offer["id"])
-                        self.first_offer.setdefault(offer["order_id"], time.perf_counter())
-                        task = asyncio.create_task(self.serve(rider, offer))
-                        self.background.add(task)
+            try:
+                async with self.client.stream(
+                    "GET", path, headers=headers, timeout=None
+                ) as response:
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
+                        if line.startswith("data: ["):
+                            self.consider(rider, json.loads(line[6:]), seen)
+            except httpx.TransportError:
+                await asyncio.sleep(0.5)  # then reconnect, as a rider's app would
+
+    def consider(self, rider: dict, offers: list[dict], seen: set[str]) -> None:
+        for offer in offers:
+            # Leave orders created elsewhere, such as in the dispatch lab, alone.
+            if offer["offer_id"] in seen or offer["order_id"] not in self.ready_at:
+                continue
+            seen.add(offer["offer_id"])
+            self.first_offer.setdefault(offer["order_id"], time.perf_counter())
+            self.background.add(asyncio.create_task(self.serve(rider, offer)))
 
     async def serve(self, rider: dict, offer: dict) -> None:
         await asyncio.sleep(random.uniform(0, 0.05))  # close enough together to race
-        path = f"/api/riders/{rider['id']}/offers/{offer['id']}/accept"
+        path = f"/api/riders/{rider['id']}/offers/{offer['offer_id']}/accept"
         response = await self.call("POST", path, rider)
         order_id = offer["order_id"]
         if response.status_code == 409:
@@ -154,7 +169,8 @@ class Simulation:
             "delivery_lat": detail["lat"] + random.uniform(-0.02, 0.02),
             "delivery_lng": detail["lng"] + random.uniform(-0.02, 0.02),
         }
-        order = (await self.call("POST", "/api/orders", customer, json=body)).json()
+        key = {"Idempotency-Key": str(uuid4())}
+        order = (await self.call("POST", "/api/orders", customer, json=body, headers=key)).json()
         event = {
             "id": f"evt_sim_{order['id']}",
             "type": "payment.succeeded",
@@ -168,8 +184,42 @@ class Simulation:
         self.ready_at[order["id"]] = time.perf_counter()
         await self.call("POST", path, restaurant, json={"status": "READY"})
 
+    async def finish_leftovers(self) -> None:
+        """An interrupted run leaves riders full and orders unassigned; clear both first."""
+
+        async def orders(actor: dict, status: str) -> list[dict]:
+            path = f"/api/orders?limit=100&status={status}"
+            return (await self.call("GET", path, actor)).json()
+
+        async def deliver(rider: dict) -> int:
+            waiting = await orders(rider, "READY")
+            carried = await orders(rider, "PICKED_UP")
+            for order in waiting:
+                path = f"/api/orders/{order['id']}/status"
+                await self.call("POST", path, rider, json={"status": "PICKED_UP"})
+            for order in waiting + carried:
+                path = f"/api/orders/{order['id']}/status"
+                await self.call("POST", path, rider, json={"status": "DELIVERED"})
+            return len(waiting + carried)
+
+        delivered = sum(await asyncio.gather(*(deliver(r) for r in self.actors["riders"])))
+        old = datetime.now(UTC) - LEFTOVER_AGE  # newer ones may belong to someone at the dashboard
+        abandoned = [
+            order
+            for order in await orders(self.actors["admin"], "READY")
+            if order["rider_id"] is None and datetime.fromisoformat(order["ready_at"]) < old
+        ]
+        for order in abandoned:
+            body = {"reason": "Left over from an earlier run"}
+            await self.call(
+                "POST", f"/api/orders/{order['id']}/cancel", self.actors["admin"], json=body
+            )
+        if delivered or abandoned:
+            print(f"Earlier runs: finished {delivered} deliveries, cancelled {len(abandoned)}")
+
     async def run(self, seconds: float) -> None:
         riders = self.actors["riders"]
+        await self.finish_leftovers()
         forever = [asyncio.create_task(self.move(r)) for r in riders]
         forever += [asyncio.create_task(self.listen(r)) for r in riders]
         await asyncio.sleep(2)  # everyone has a position and a stream
@@ -217,11 +267,22 @@ async def check_database(url: str, order_ids: list[str]) -> bool:
             "SELECT count(*) FROM riders r WHERE active_orders <> (SELECT count(*) FROM orders o"
             " WHERE o.rider_id = r.id AND o.status IN ('READY', 'PICKED_UP'))"
         )
+        # Replay each rider's load. Events are written under the rider's lock, so ids are in order.
+        overloaded = await conn.fetchval(
+            "SELECT count(DISTINCT load.rider_id) FROM ("
+            "  SELECT o.rider_id, sum(CASE e.type WHEN 'OFFER_ACCEPTED' THEN 1 ELSE -1 END)"
+            "    OVER (PARTITION BY o.rider_id ORDER BY e.id) AS carried"
+            "  FROM order_events e JOIN orders o ON o.id = e.order_id"
+            "  WHERE o.rider_id IS NOT NULL"
+            "    AND e.type IN ('OFFER_ACCEPTED', 'ORDER_DELIVERED', 'ORDER_CANCELLED')"
+            ") load JOIN riders r ON r.id = load.rider_id WHERE load.carried > r.capacity"
+        )
     finally:
         await conn.close()
     print(f"Postgres: orders with two accepted offers {doubles}, assigned twice {repeated}")
     print(f"Postgres: riders whose load counter disagrees with their orders {drift}")
-    return doubles == repeated == drift == 0
+    print(f"Postgres: riders ever above their capacity {overloaded}")
+    return doubles == repeated == drift == overloaded == 0
 
 
 async def main() -> int:

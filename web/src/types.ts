@@ -119,7 +119,7 @@ export interface Overview {
 }
 
 export interface Offer {
-  id: string;
+  offer_id: string;
   order_id: string;
   rider_id: string;
   distance_m: number;

@@ -171,7 +171,7 @@ class RiderOut(Out):
 
 
 class OfferOut(BaseModel):
-    id: UUID
+    offer_id: UUID
     order_id: UUID
     rider_id: UUID
     status: str
@@ -183,6 +183,18 @@ class OfferOut(BaseModel):
     delivery_address: str
     is_batched: bool
     batch_order_id: UUID | None
+
+
+class OfferList(BaseModel):
+    offers: list[OfferOut]
+
+
+class EvalCounts(BaseModel):
+    """How many test accounts of each kind to return."""
+
+    riders: int = Field(5, ge=1, le=500)
+    restaurants: int = Field(5, ge=1, le=50)
+    customers: int = Field(2, ge=1, le=100)
 
 
 class PaymentData(BaseModel):

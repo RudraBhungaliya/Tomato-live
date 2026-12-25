@@ -1,8 +1,7 @@
 # Local stack. Development secrets only; see the README for production settings.
 x-app: &app
-  build:
-    context: .
-    target: runtime
+  # One image for everything in Python here, tests included. Production builds `runtime`.
+  build: &build { context: ., target: dev, provenance: false }
   image: tomato-live
   restart: unless-stopped
   init: true
@@ -115,9 +114,9 @@ services:
 
   # docker compose run --rm tests
   tests:
-    build: { context: ., target: dev }
-    image: tomato-live-dev
-    pull_policy: build  # `docker compose build` skips profiles; never run stale code
+    build: *build
+    image: tomato-live
+    pull_policy: build  # never run stale code
     profiles: [tools]
     command: ["pytest", "-q", "-p", "no:cacheprovider"]
     environment:
@@ -129,9 +128,9 @@ services:
 
   # docker compose run --rm simulator
   simulator:
-    build: { context: ., target: dev }
-    image: tomato-live-dev
-    pull_policy: build  # `docker compose build` skips profiles; never run stale code
+    build: *build
+    image: tomato-live
+    pull_policy: build  # never run stale code
     profiles: [tools]
     command: ["python", "scripts/simulator.py", "--pace", "demo"]
     environment:

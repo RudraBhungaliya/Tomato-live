@@ -15,8 +15,9 @@ COPY migrations migrations
 COPY app app
 USER tomato
 EXPOSE 8000
-# exec form, so SIGTERM reaches uvicorn directly
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "20"]
+# exec form, so SIGTERM reaches uvicorn directly. Idle connections outlive a load balancer's usual
+# 60 seconds; closing first would fail the request it is just sending.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "20", "--timeout-keep-alive", "75"]
 
 # Tests and the simulator; never deployed.
 FROM runtime AS dev

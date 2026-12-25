@@ -64,6 +64,8 @@ async def test_customer_follows_an_order_live(server):
         stream = Stream(response)
         snapshot = await stream.next()
         assert (snapshot["event"], snapshot["data"]["status"]) == ("snapshot", "PLACED")
+        latest = await stream.next()
+        assert (latest["event"], latest["data"]["status"]) == ("status", "PLACED")
         assert 'sse_active_connections{kind="order"} 1.0' in (await client.get("/metrics")).text
 
         await world.webhook(world.payment(order))
@@ -88,10 +90,10 @@ async def test_customer_follows_an_order_live(server):
         await world.set_status(order, "PICKED_UP", rider)
         await world.set_status(order, "DELIVERED", rider)
         events = [await stream.next() for _ in range(3)]
-        assert [e["event"] for e in events] == ["order", "order", "end"]
+        assert [e["event"] for e in events] == ["status", "status", "end"]
 
-    # A client that dropped after the first event gets everything it missed, once.
-    missed_from = {**auth(world.customer), "Last-Event-ID": snapshot["id"]}
+    # A client that dropped after the first status gets everything it missed, once.
+    missed_from = {**auth(world.customer), "Last-Event-ID": latest["id"]}
     async with client.stream("GET", url, headers=missed_from) as response:
         stream = Stream(response)
         replay = [await stream.next() for _ in range(7)]
@@ -130,7 +132,7 @@ async def test_sigterm_closes_streams_and_exits_quickly(server):
     url = f"/api/orders/{order['id']}/track"
     async with client.stream("GET", url, headers=auth(world.customer)) as response:
         stream = Stream(response)
-        await stream.next()
+        assert [(await stream.next())["event"] for _ in range(2)] == ["snapshot", "status"]
         process.send_signal(signal.SIGTERM)
         goodbye = await stream.next()
         assert goodbye["event"] == "server_shutdown"
