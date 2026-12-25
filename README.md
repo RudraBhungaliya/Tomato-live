@@ -39,6 +39,24 @@ docker compose run --rm simulator python scripts/check_contract.py
 
 Set `API_PORT` and `VITE_API_URL` if port `8000` is already in use. The compose file uses development-only secrets.
 
+### Checklist After Startup
+
+```bash
+docker compose ps
+curl -fsS http://127.0.0.1:8000/health/ready
+docker compose exec redis redis-cli ZCARD riders:geo
+docker compose exec redis redis-cli XINFO GROUPS stream:dispatch
+docker compose exec redis redis-cli XLEN stream:dispatch:dlq
+docker compose exec postgres psql -U tomato -c "SELECT count(*) FROM dispatch_offers WHERE status = 'PENDING' AND expires_at < now() - interval '5 seconds'"
+```
+
+- [ ] **Services:** every container is healthy, and readiness reports `postgres` and `redis` as `ok`.
+- [ ] **Redis GEO:** `riders:geo` grows once riders send locations. It is empty on a new stack.
+- [ ] **Dispatch queue:** the `dispatchers` group has a `lag` and `pending` that return to 0, and the dead letter queue is empty.
+- [ ] **Offer timeouts:** the last count is 0, because the reaper expires overdue offers every second.
+
+`scripts/check_contract.py` tests all of this end to end, including a real 30 s timeout.
+
 ## Environment Configuration (`.env.example`)
 
 Copy [`.env.example`](.env.example) to `.env` for local overrides. **Never commit `.env` or real secrets** — inject production secrets from a secret manager.
@@ -83,7 +101,7 @@ curl -sS -X POST http://127.0.0.1:8000/api/eval/actors \
   -d '{"riders": 6, "restaurants": 2, "customers": 2, "rider_capacity": 2}' | jq .
 ```
 
-Optional `near: {"lat": 23.02, "lng": 72.57}` places the spawned restaurants and riders around that coordinate; riders start online with a 60 s heartbeat.
+Optional `near: {"lat": 23.02, "lng": 72.57}` places the spawned restaurants and riders around that coordinate; riders start online with a 60 s heartbeat. Without `near`, riders get no offers until they send a location.
 
 > **Security note:** `EVAL_ENABLED=true` is enabled **only for local development and grading**. It hands out admin/actor tokens, so `app/config.py` refuses to boot with `EVAL_ENABLED=true` when `APP_ENV=production`. Delete any hosted grading deployment once judging concludes.
 
