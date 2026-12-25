@@ -172,6 +172,20 @@ Retries are safe because `payment_events.id` is the primary key and is written i
 
 ---
 
+## Dispatch Invariants
+
+| Invariant | Enforced by | Otherwise |
+|---|---|---|
+| **An offer lasts 30 s** (`OFFER_TTL_SECONDS`) | `expires_at` compared with the database's `clock_timestamp()` after the locks are held; the reaper expires leftovers every second | `409 OFFER_EXPIRED`, and the next round starts |
+| **One rider per order** | Row lock on the order, plus the unique index `uq_one_accepted_offer_per_order` | `409 ORDER_ALREADY_ASSIGNED` |
+| **No rider above `capacity`** (default 2) | Open offers count against capacity when choosing riders; accepting checks again under the rider lock, backed by `ck_riders_active_within_capacity` | `409 RIDER_AT_CAPACITY` |
+| **A second order must be on the way** | Its pickup or drop-off is within 2 km of the rider's current route | The rider is not asked |
+| **A `READY` order is never forgotten** | Outbox row written with the status change; the watchdog re-queues orders past their deadline | Dispatched again |
+
+Accepting the same offer twice is safe: the winner's retry returns the assigned order. `tests/test_dispatch_races.py` and `tests/test_outbox_recovery.py` cover these rules.
+
+---
+
 ## Key Engineering Trade-offs
 
 | Decision | Chosen Approach | Alternative Considered | Why |
