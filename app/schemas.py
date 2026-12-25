@@ -189,12 +189,19 @@ class OfferList(BaseModel):
     offers: list[OfferOut]
 
 
-class EvalCounts(BaseModel):
-    """How many test accounts of each kind to return."""
+class Spot(BaseModel):
+    lat: Lat
+    lng: Lng
+
+
+class EvalActorsIn(In):
+    """With `near` or `rider_capacity`, new accounts are made; otherwise the shared demo ones."""
 
     riders: int = Field(5, ge=1, le=500)
-    restaurants: int = Field(5, ge=1, le=50)
-    customers: int = Field(2, ge=1, le=100)
+    restaurants: int = Field(5, ge=1, le=100)
+    customers: int = Field(2, ge=1, le=500)
+    near: Spot | None = None
+    rider_capacity: int | None = Field(None, ge=1, le=10)
 
 
 class PaymentData(BaseModel):

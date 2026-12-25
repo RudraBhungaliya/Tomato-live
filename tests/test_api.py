@@ -1,11 +1,14 @@
 """Auth, error format, limits, health and metrics."""
 
+from uuid import UUID
+
 import pytest
 from redis.asyncio import Redis
 
 from app import ratelimit
 from app.main import app, create_app
-from tests.helpers import auth
+from app.services.dispatch import dispatch_order
+from tests.helpers import World, auth
 
 
 async def test_register_login_and_me(client):
@@ -181,3 +184,32 @@ async def test_eval_actors_defaults(client):
     body = (await client.post("/api/eval/actors")).json()
     assert [len(body[k]) for k in ("riders", "restaurants", "customers")] == [5, 5, 2]
     assert len((await client.post("/api/eval/actors?riders=9")).json()["riders"]) == 9
+
+
+async def test_eval_actors_near_a_point_are_new_and_ready_for_dispatch(client):
+    near = {"lat": 19.076, "lng": 72.8777}
+    asked = {"riders": 4, "restaurants": 2, "customers": 1, "near": near, "rider_capacity": 1}
+    first, second = [(await client.post("/api/eval/actors", json=asked)).json() for _ in range(2)]
+    for kind in ("riders", "restaurants", "customers"):
+        assert not {a["id"] for a in first[kind]} & {a["id"] for a in second[kind]}
+    assert [r["capacity"] for r in second["riders"]] == [1] * 4
+    kitchen, other = second["restaurants"]
+    assert (kitchen["lat"], kitchen["lng"]) == (near["lat"], near["lng"])
+    assert abs(other["lat"] - near["lat"]) + abs(other["lng"] - near["lng"]) < 0.02
+
+    # The riders get offers without a ping of their own, and capacity 1 means one order.
+    world = World(client, second)
+    busy = second["riders"][0]
+    for taken in (True, False):
+        order = await world.ready_order()
+        assert (await world.set_status(order, "CANCELLED", other)).status_code == 403
+        assert await dispatch_order(UUID(order["id"])) == "offered"
+        mine = [o for o in await world.offers(busy) if o["order_id"] == order["id"]]
+        assert bool(mine) == taken
+        if taken:
+            assert (await world.accept(busy, mine[0])).status_code == 200
+
+
+async def test_eval_actors_rejects_what_it_does_not_understand(client):
+    for bad in ({"rider": 5}, {"near": {"lat": 1}}, {"rider_capacity": 0}):
+        assert (await client.post("/api/eval/actors", json=bad)).status_code == 422

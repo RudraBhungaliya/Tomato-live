@@ -10,12 +10,12 @@ from sqlalchemy import func, update
 from app.db import read_session, transaction
 from app.errors import not_found
 from app.models import DispatchOffer, Order
-from app.schemas import EvalCounts, PaymentData, PaymentWebhook, RestaurantDetail, WebhookResult
+from app.schemas import EvalActorsIn, PaymentData, PaymentWebhook, RestaurantDetail, WebhookResult
 from app.security import sign_webhook, verify_webhook
 from app.services.orders import lock_order
 from app.services.payments import process_payment
 from app.services.race import RaceResult, run_race
-from app.services.seed import eval_actors
+from app.services.seed import eval_actors, new_actors
 
 router = APIRouter(prefix="/api/eval", tags=["evaluation"])
 
@@ -54,13 +54,23 @@ class Actors(BaseModel):
 
 @router.post("/actors")
 async def create_actors(
-    body: EvalCounts | None = None, riders: int | None = Query(None, ge=1, le=500)
+    body: EvalActorsIn | None = None, riders: int | None = Query(None, ge=1, le=500)
 ) -> Actors:
-    """Idempotent: the same accounts are returned every time. The body wins over the query."""
-    counts = body or EvalCounts()
-    if riders and "riders" not in counts.model_fields_set:
-        counts.riders = riders
-    found = await eval_actors(counts.riders, counts.restaurants, counts.customers)
+    """Without `near` and `rider_capacity` the same accounts are returned every time.
+
+    With either, every call makes new accounts, so no earlier run can hold up their riders.
+    `near` places the restaurants and riders around that point; riders are online for 60 seconds
+    from then, like after any location ping.
+    """
+    asked = body or EvalActorsIn()
+    if riders and "riders" not in asked.model_fields_set:
+        asked.riders = riders
+    counts = asked.riders, asked.restaurants, asked.customers
+    if asked.near or asked.rider_capacity:
+        near = (asked.near.lat, asked.near.lng) if asked.near else None
+        found = await new_actors(*counts, near, asked.rider_capacity or 2)
+    else:
+        found = await eval_actors(*counts)
     return Actors.model_validate(found, from_attributes=True)
 
 
