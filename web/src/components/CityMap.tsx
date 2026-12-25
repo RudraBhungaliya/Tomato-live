@@ -1,6 +1,6 @@
 import L from "leaflet";
 import { type ReactNode, useEffect } from "react";
-import { MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
+import { MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 
 // Other providers bring their own style, so only the default light tiles are darkened.
 const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -85,12 +85,22 @@ export function FitTo({ points, focus }: { points: Point[]; focus: string }) {
   return null;
 }
 
+/** Reports where the user clicks. */
+export function PickPoint({ onPick }: { onPick: (lat: number, lng: number) => void }) {
+  useMapEvents({ click: (e) => onPick(e.latlng.lat, e.latlng.lng) });
+  return null;
+}
+
 function KeepSized() {
   const map = useMap();
   useEffect(() => {
     const observer = new ResizeObserver(() => map.invalidateSize());
     observer.observe(map.getContainer());
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      // Leaflet finishes a zoom on a timer, which fails if the map is gone by then.
+      Object.assign(map, { _animatingZoom: false });
+    };
   }, [map]);
   return null;
 }

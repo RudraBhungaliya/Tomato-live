@@ -148,7 +148,7 @@ export function Tower(props: { overview: Overview | null; onOpenOrder: (id: stri
         <ol className="flex-1 overflow-y-auto">
           {overview.events.length === 0 && (
             <li className="p-4 text-zinc-400">
-              Nothing yet. Run the simulator, or create an order in the dispatch lab.
+              Nothing yet. Order some food, or run the simulator.
             </li>
           )}
           {overview.events.map((event) => {
