@@ -21,6 +21,9 @@ ASSIGN_LATENCY = Histogram(
 )
 OFFERS = Counter("dispatch_offers_total", "Offers by outcome", ["outcome"])
 DISPATCH_RESULTS = Counter("dispatch_results_total", "Dispatch job outcomes", ["result"])
+DOUBLE_ASSIGNMENTS = Gauge(
+    "double_assignments", "Orders assigned to two riders in the last 24 h; must stay 0"
+)
 REDISPATCHED = Counter("dispatch_watchdog_total", "READY orders rescued by the watchdog")
 
 OUTBOX_PUBLISHED = Counter("outbox_published_total", "Outbox rows relayed to Redis")

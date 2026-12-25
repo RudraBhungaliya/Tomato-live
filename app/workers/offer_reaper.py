@@ -3,7 +3,8 @@
 import asyncio
 
 from app.config import get_settings
-from app.services.dispatch import expire_offers, rescue_stuck_orders
+from app.services.dispatch import audit_assignments, expire_offers, rescue_stuck_orders
+from app.services.surge import refresh_surge
 from app.workers.base import loop, run_worker
 
 
@@ -12,6 +13,8 @@ async def main(stop: asyncio.Event) -> None:
         tasks.create_task(
             loop("expire", stop, expire_offers, get_settings().reaper_interval_seconds)
         )
+        tasks.create_task(loop("surge", stop, refresh_surge, 2))
+        tasks.create_task(loop("race_audit", stop, audit_assignments, 30))
         tasks.create_task(loop("watchdog", stop, rescue_stuck_orders, 10))
 
 

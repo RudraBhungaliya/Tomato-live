@@ -45,15 +45,22 @@ Run one flusher.
 
 ### Order lifecycle
 
-`PENDING_PAYMENT → CONFIRMED → PREPARING → READY → ASSIGNED → PICKED_UP → DELIVERED`, or
-`CANCELLED` from any state before `PICKED_UP`. `app/state_machine.py` lists who may do what.
-Only the payment webhook can confirm an order, and only an accepted offer can assign one.
+`PLACED → ACCEPTED → (PREPARING) → READY → PICKED_UP → DELIVERED`, or `CANCELLED` before pickup.
+`app/state_machine.py` lists who may do what. Payment and assignment are separate facts
+(`payment_status`, `rider_id`): an unpaid order cannot be accepted, and an order without a rider
+cannot be picked up.
 
 ### Dispatch
 
-Each round offers the order to the 3 best riders within 3 km for 30 seconds. The first to accept
-wins. If nobody does, the next round doubles the radius, up to 15 km. Riders who declined are not
+Each round offers the order to the 3 nearest riders for 30 seconds. The first to accept wins. The
+search radius grows from 3 to 6 to 10 km with each unanswered round, and starts wider under surge. Riders who declined are not
 asked again. When a rider reaches capacity, their other offers lapse at once. With no riders around, it retries with a growing delay of up to 30 seconds.
+
+**Batching.** A rider carrying one order is offered a second only if its pickup or drop-off is within
+2 km of their current route. Such orders have `is_batched` and `batch_order_id` set.
+
+**Surge.** Every 2 seconds: orders waiting for a rider / online riders, clamped to 1.0-2.0. It is
+stamped on new orders as `surge_multiplier` and widens the search. It never changes `total`.
 
 ### What happens when things fail
 
@@ -86,19 +93,20 @@ Interactive docs are at `/docs`. The main endpoints:
 | `POST /api/restaurants` | admin |
 | `POST /api/orders` (optional `Idempotency-Key`) | customer |
 | `GET /api/orders`, `/{id}`, `/{id}/timeline` | people on the order |
-| `GET /api/orders/{id}/events` (SSE) | people on the order |
-| `PATCH /api/orders/{id}/status`, `POST /{id}/cancel` | depends on the state |
+| `GET /api/orders/{id}/track` (SSE) | people on the order |
+| `POST /api/orders/{id}/status`, `POST /{id}/cancel` | depends on the state |
 | `POST /api/riders/{id}/location`, `PATCH /{id}/availability` | that rider |
 | `GET /api/riders/{id}/offers`, `/offers/stream` (SSE) | that rider |
 | `POST /api/riders/{id}/offers/{offer_id}/accept`, `/decline` | that rider |
 | `POST /api/payments/webhook` | signed by the provider |
 | `POST /api/support/ask` | people on the order |
-| `GET /api/eval/actors?riders=N` | only with `EVAL_ENABLED=true` |
+| `GET /api/ops/overview`, `/api/ops/stream` (SSE) | admin |
+| `POST /api/eval/actors?riders=N` | only with `EVAL_ENABLED=true` |
 
 Amounts, including `total`, are integers in paise. Every error looks like this:
 
 ```json
-{"error": {"code": "OFFER_EXPIRED", "message": "...", "details": null, "request_id": "..."}}
+{"error": {"code": "OFFER_EXPIRED", "message": "...", "details": {}, "request_id": "..."}}
 ```
 
 `EventSource` cannot set headers, so the SSE endpoints also take `?access_token=`. The
@@ -107,7 +115,7 @@ application never logs query strings; make sure your load balancer does not eith
 ### Payment webhook
 
 ```
-X-Webhook-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>." + raw body>
+X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>." + raw body>
 ```
 
 ```json
@@ -119,11 +127,12 @@ the secret without downtime, have the provider send one `v1` per secret.
 
 ### Support answers
 
-`/api/support/ask` answers from the order's audit log using fixed rules. With
-`SUPPORT_LLM_ENABLED=true` and an `ANTHROPIC_API_KEY`, Claude writes the answer from the same
-facts, and the rules take over if it fails. Order facts are sent without names or addresses.
-The default model, `claude-opus-5-6`, requires 30-day data retention; set `SUPPORT_LLM_MODEL`
-to use another.
+`/api/support/ask` runs three read-only tools (`get_order_snapshot`, `get_dispatch_history`,
+`classify_delay_reason`) and answers from their output, which it returns as `facts_snapshot`.
+The delay reason is always decided by code. By default the wording is too. With
+`SUPPORT_LLM_ENABLED=true` and an `ANTHROPIC_API_KEY`, Claude writes the wording from the same
+facts, and the rules take over if it fails. No names or addresses are sent. The default model,
+`claude-opus-5-6`, requires 30-day data retention; set `SUPPORT_LLM_MODEL` to use another.
 
 ## Production
 

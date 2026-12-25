@@ -18,7 +18,13 @@ from app.tracing import outgoing_headers
 log = get_logger()
 
 # Customers follow their order, not how riders were chosen.
-INTERNAL_PREFIXES = ("OFFER_", "DISPATCH_")
+INTERNAL_EVENTS = (
+    "OFFER_SENT",
+    "OFFER_EXPIRED",
+    "OFFER_DECLINED",
+    "DISPATCH_NO_RIDERS",
+    "BATCH_ASSIGNED",  # names another customer's order
+)
 
 
 def notify(session: AsyncSession, channel: str, message: dict[str, Any]) -> None:
@@ -71,6 +77,12 @@ async def enqueue_dispatch(
     )
 
 
+def visible_events(events: list[OrderEvent], role: Role) -> list[OrderEvent]:
+    if role in (Role.CUSTOMER, Role.RIDER):
+        return [e for e in events if e.type not in INTERNAL_EVENTS]
+    return events
+
+
 async def events_after(
     session: AsyncSession, order: Order, after_id: int, role: Role, limit: int = 500
 ) -> list[OrderEvent]:
@@ -85,6 +97,5 @@ async def events_after(
         .limit(limit)
     )
     if role in (Role.CUSTOMER, Role.RIDER):
-        for prefix in INTERNAL_PREFIXES:
-            query = query.where(~OrderEvent.type.startswith(prefix, autoescape=True))
+        query = query.where(OrderEvent.type.not_in(INTERNAL_EVENTS))
     return list(await session.scalars(query))

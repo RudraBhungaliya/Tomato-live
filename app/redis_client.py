@@ -13,10 +13,16 @@ DISPATCH_DLQ = "stream:dispatch:dlq"
 LOCATION_STREAM = "stream:locations"
 LOCATION_GROUP = "flushers"
 GEO_KEY = "riders:geo"
+RIDERS_SEEN = "riders:seen"  # sorted set, score = last ping
+SURGE_KEY = "surge:city"
 
 
 def heartbeat_key(rider_id) -> str:
-    return f"rider:{rider_id}:heartbeat"
+    return f"rider:alive:{rider_id}"
+
+
+def speed_key(rider_id) -> str:
+    return f"rider:speed:{rider_id}"
 
 
 def order_channel(order_id) -> str:

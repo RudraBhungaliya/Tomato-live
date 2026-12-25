@@ -59,9 +59,9 @@ async def test_answer_is_grounded_in_the_audit_log(world):
     before = (await ask(world, order, "Where is my order?")).json()
     assert "waiting for your payment" in before["answer"]
     await world.webhook(world.payment(order))
-    await world.set_status(order, "PREPARING")
+    await world.set_status(order, "ACCEPTED")
     after = (await ask(world, order, "Where is my order?")).json()
-    assert "being prepared" in after["answer"]
+    assert "accepted by the restaurant" in after["answer"]
     assert after["source"] == "rules"
     assert len(after["grounded_on"]) == 3
 
@@ -105,7 +105,7 @@ async def test_llm_gets_facts_without_personal_data_and_no_open_transaction(worl
     assert (body["answer"], body["source"]) == ("It is waiting for payment.", "llm")
     assert in_transaction == [0]
     sent = requests[0].content.decode()
-    assert "PENDING_PAYMENT" in sent
+    assert "PAYMENT_PENDING" in sent
     assert "MG Road" not in sent
     assert "Eval Customer" not in sent
 

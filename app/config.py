@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     jwt_ttl_seconds: int = 12 * 3600
 
     webhook_secret: str = TEST_WEBHOOK_SECRET
-    webhook_signature_header: str = "X-Webhook-Signature"
+    webhook_signature_header: str = "X-Signature"
     webhook_tolerance_seconds: int = 300
 
     eval_enabled: bool = False
@@ -44,8 +44,6 @@ class Settings(BaseSettings):
     # Dispatch
     offer_ttl_seconds: int = 30
     dispatch_fanout: int = 3  # riders offered the order at once, per round
-    dispatch_radius_km: float = 3.0  # doubles every round up to the max
-    dispatch_max_radius_km: float = 15.0
     dispatch_watchdog_seconds: int = 60
     dispatch_max_retries: int = 5
     dispatch_retry_base_seconds: float = 0.5

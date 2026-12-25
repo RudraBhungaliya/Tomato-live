@@ -19,6 +19,7 @@ class World:
 
     def __init__(self, client: AsyncClient, actors: dict):
         self.client = client
+        self.actors = actors
         self.customer = actors["customer"]
         self.restaurant = actors["restaurant"]
         self.admin = actors["admin"]
@@ -54,7 +55,7 @@ class World:
         return await self.client.post(
             "/api/payments/webhook",
             content=body or raw,
-            headers={"X-Webhook-Signature": header, "Content-Type": "application/json"},
+            headers={"X-Signature": header, "Content-Type": "application/json"},
         )
 
     def payment(self, order: dict, **data) -> dict:
@@ -65,7 +66,7 @@ class World:
         }
 
     async def set_status(self, order: dict, status: str, actor: dict | None = None) -> Response:
-        return await self.client.patch(
+        return await self.client.post(
             f"/api/orders/{order['id']}/status",
             json={"status": status},
             headers=auth(actor or self.restaurant),
@@ -74,7 +75,7 @@ class World:
     async def ready_order(self) -> dict:
         order = await self.place()
         assert (await self.webhook(self.payment(order))).json()["result"] == "applied"
-        for status in ("PREPARING", "READY"):
+        for status in ("ACCEPTED", "READY"):
             response = await self.set_status(order, status)
             assert response.status_code == 200, response.text
         return response.json()

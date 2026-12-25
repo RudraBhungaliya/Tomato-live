@@ -31,7 +31,7 @@ async def test_full_lifecycle(world):
     order = await world.offered_order()
     rider = world.riders[0]
     accepted = await world.accept(rider, (await world.offers(rider))[0])
-    assert accepted.json()["status"] == "ASSIGNED"
+    assert accepted.json()["status"] == "READY"
     assert accepted.json()["rider_id"] == rider["id"]
     for status in ("PICKED_UP", "DELIVERED"):
         response = await world.set_status(order, status, rider)
@@ -42,12 +42,12 @@ async def test_full_lifecycle(world):
         f"/api/orders/{order['id']}/timeline", headers=auth(world.admin)
     )
     assert [e["type"] for e in timeline.json()] == [
-        "ORDER_CREATED",
-        "ORDER_CONFIRMED",
-        "ORDER_PREPARING",
+        "ORDER_PLACED",
+        "PAYMENT_SUCCEEDED",
+        "ORDER_ACCEPTED",
         "ORDER_READY",
-        "OFFER_CREATED",
-        "ORDER_ASSIGNED",
+        "OFFER_SENT",
+        "OFFER_ACCEPTED",
         "ORDER_PICKED_UP",
         "ORDER_DELIVERED",
     ]
@@ -63,12 +63,25 @@ async def test_invalid_transition_is_409_in_the_standard_error_shape(world):
     assert set(error) == {"code", "message", "details", "request_id"}
 
 
-async def test_nobody_can_confirm_or_assign_through_the_api(world):
+async def test_kitchen_cannot_accept_an_unpaid_order(world):
     order = await world.place()
-    for actor in (world.customer, world.restaurant, world.admin):
-        assert (await world.set_status(order, "CONFIRMED", actor)).status_code == 403
-    ready = await world.ready_order()
-    assert (await world.set_status(ready, "ASSIGNED", world.admin)).status_code == 403
+    response = await world.set_status(order, "ACCEPTED")
+    assert (response.status_code, response.json()["error"]["code"]) == (409, "PAYMENT_REQUIRED")
+    await world.webhook(world.payment(order))
+    assert (await world.set_status(order, "ACCEPTED")).status_code == 200
+
+
+async def test_order_cannot_be_picked_up_without_a_rider(world):
+    order = await world.ready_order()
+    response = await world.set_status(order, "PICKED_UP", world.admin)
+    assert (response.status_code, response.json()["error"]["code"]) == (409, "NO_RIDER_ASSIGNED")
+
+
+async def test_preparing_is_an_optional_step(world):
+    order = await world.place()
+    await world.webhook(world.payment(order))
+    for status in ("ACCEPTED", "PREPARING", "READY"):
+        assert (await world.set_status(order, status)).json()["status"] == status
 
 
 async def test_other_users_cannot_see_or_change_an_order(world):
@@ -132,7 +145,7 @@ async def test_order_total_comes_from_the_menu(world):
         ]
     )
     assert order["total"] == 3 * world.menu[0]["price"] + world.menu[1]["price"]
-    assert (order["status"], len(order["items"])) == ("PENDING_PAYMENT", 2)
+    assert (order["status"], len(order["items"])) == ("PLACED", 2)
 
 
 class TestIdempotency:

@@ -3,7 +3,7 @@
 import math
 import time
 
-from fastapi import Request
+from fastapi import Request, Response
 from redis.exceptions import RedisError
 
 from app.config import get_settings
@@ -30,8 +30,11 @@ _skip_until = 0.0
 
 
 def limit(bucket: str, setting: str):
-    async def check(request: Request) -> None:
-        await enforce(bucket, _identity(request), getattr(get_settings(), setting))
+    async def check(request: Request, response: Response) -> None:
+        allowed = getattr(get_settings(), setting)
+        used = await enforce(bucket, _identity(request), allowed)
+        response.headers["X-RateLimit-Limit"] = str(allowed)
+        response.headers["X-RateLimit-Remaining"] = str(max(allowed - used, 0))
 
     return check
 
@@ -45,10 +48,10 @@ def _identity(request: Request) -> str:
     return f"ip:{request.client.host if request.client else 'unknown'}"
 
 
-async def enforce(bucket: str, identity: str, allowed: int) -> None:
+async def enforce(bucket: str, identity: str, allowed: int) -> int:
     global _skip_until
     if time.monotonic() < _skip_until:
-        return
+        return 0
     now = time.time()
     window = int(now // WINDOW)
     weight = 1 - (now % WINDOW) / WINDOW
@@ -61,12 +64,21 @@ async def enforce(bucket: str, identity: str, allowed: int) -> None:
         # Losing rate limiting briefly beats rejecting every order while Redis is down.
         _skip_until = time.monotonic() + FAIL_OPEN_SECONDS
         log.warning("rate_limit_unavailable", error=describe(exc))
-        return
+        return 0
     if used > allowed:
         RATE_LIMITED.labels(bucket).inc()
         raise AppError(
             429,
             "RATE_LIMITED",
             "Too many requests, slow down",
-            headers={"Retry-After": str(math.ceil(WINDOW - now % WINDOW))},
+            headers={
+                "Retry-After": str(math.ceil(WINDOW - now % WINDOW)),
+                "X-RateLimit-Limit": str(allowed),
+                "X-RateLimit-Remaining": "0",
+            },
         )
+    return used
+
+
+def limiter_healthy() -> bool:
+    return time.monotonic() >= _skip_until

@@ -39,7 +39,7 @@ def error_body(code: str, message: str, details=None) -> dict:
         "error": {
             "code": code,
             "message": message,
-            "details": details,
+            "details": details or {},
             "request_id": current_request_id(),
         }
     }
@@ -70,7 +70,7 @@ def response_for(exc: Exception) -> JSONResponse:
             {"field": ".".join(map(str, e["loc"])), "message": e["msg"]} for e in exc.errors()
         ]
         return JSONResponse(
-            error_body("VALIDATION_ERROR", "Request validation failed", details), 422
+            error_body("VALIDATION_ERROR", "Request validation failed", {"fields": details}), 422
         )
     if isinstance(exc, HTTPException):
         code = HTTP_CODES.get(exc.status_code, "HTTP_ERROR")

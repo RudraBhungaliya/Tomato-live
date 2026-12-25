@@ -135,6 +135,9 @@ class OrderOut(Out):
     delivery_address: str
     delivery_lat: float | None
     delivery_lng: float | None
+    surge_multiplier: float = Field(description="Demand when ordered; total is unaffected")
+    is_batched: bool
+    batch_order_id: UUID | None
     ready_at: datetime | None
     assigned_at: datetime | None
     created_at: datetime
@@ -178,6 +181,8 @@ class OfferOut(BaseModel):
     order_total: int
     restaurant: RestaurantOut
     delivery_address: str
+    is_batched: bool
+    batch_order_id: UUID | None
 
 
 class PaymentData(BaseModel):
@@ -206,8 +211,89 @@ class SupportAsk(In):
     ]
 
 
+DelayReason = Literal[
+    "ON_TIME",
+    "PAYMENT_PENDING",
+    "PREP_TIME_EXCEEDED",
+    "NO_RIDER_AVAILABLE",
+    "WAITING_FOR_ACCEPTANCE",
+    "IN_TRANSIT_DELAY",
+]
+
+
 class SupportAnswer(BaseModel):
     order_id: UUID
     answer: str
     source: Literal["llm", "rules"]
+    delay_reason: DelayReason
+    tools_used: list[str]
+    facts_snapshot: dict[str, Any] = Field(description="Each tool's output, as used")
     grounded_on: list[int] = Field(description="order_events ids the answer was based on")
+
+
+class RiderPin(BaseModel):
+    id: UUID
+    name: str
+    status: Literal["FREE", "ON_DELIVERY", "OFFLINE"]
+    is_batched: bool = Field(description="Carrying two orders as one trip")
+    active_orders: int
+    capacity: int
+    lat: float | None
+    lng: float | None
+    last_seen: datetime | None
+
+
+class OrderPin(Out):
+    id: UUID
+    status: str
+    total: int
+    restaurant_id: UUID
+    rider_id: UUID | None
+    payment_status: str
+    is_batched: bool
+    batch_order_id: UUID | None
+    delivery_address: str
+    delivery_lat: float | None
+    delivery_lng: float | None
+    created_at: datetime
+
+
+class OpenOffer(Out):
+    id: UUID
+    order_id: UUID
+    rider_id: UUID
+    round: int
+    expires_at: datetime
+
+
+class OpsEvent(OrderEventOut):
+    order_id: UUID
+
+
+class Stats(BaseModel):
+    delivered_24h: int
+    losing_offers_24h: int
+    double_assignments_24h: int
+    dispatch_p95_ms: int | None
+
+
+class SystemState(BaseModel):
+    dlq_depth: int
+    stream_backlog: int
+    outbox_backlog: int
+    rate_limiter: Literal["ok", "failing open"]
+
+
+class Overview(Out):
+    generated_at: datetime
+    surge_multiplier: float
+    online_riders: int
+    active_orders: int
+    orders_by_status: dict[str, int]
+    stats: Stats
+    system: SystemState
+    riders: list[RiderPin]
+    orders: list[OrderPin]
+    restaurants: list[RestaurantOut]
+    offers: list[OpenOffer]
+    events: list[OpsEvent]

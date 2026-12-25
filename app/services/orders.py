@@ -22,6 +22,7 @@ from app.models import DispatchOffer, MenuItem, Order, OrderItem, Restaurant, Ri
 from app.schemas import OrderCreate
 from app.security import Principal
 from app.services.events import enqueue_dispatch, notify_rider, record_event
+from app.services.surge import current_surge
 from app.state_machine import OfferStatus, OrderStatus, Role, check_transition
 
 
@@ -147,6 +148,7 @@ async def create_order(
     for item in body.items:
         quantities[item.menu_item_id] = quantities.get(item.menu_item_id, 0) + item.quantity
 
+    surge = await current_surge()
     async with transaction() as session:
         if idempotency_key:
             replay = await _find_replay(session, customer_id, idempotency_key, request_hash)
@@ -182,7 +184,8 @@ async def create_order(
                 id=order_id,
                 customer_id=customer_id,
                 restaurant_id=restaurant.id,
-                status=OrderStatus.PENDING_PAYMENT,
+                status=OrderStatus.PLACED,
+                surge_multiplier=surge,
                 payment_status="PENDING",
                 total=sum(menu[i].price * q for i, q in quantities.items()),
                 currency="INR",
@@ -212,7 +215,7 @@ async def create_order(
         order = await session.scalar(
             select(Order).where(Order.id == order_id).options(selectinload(Order.items))
         )
-        await record_event(session, order, "ORDER_CREATED", Role.CUSTOMER, {"total": order.total})
+        await record_event(session, order, "ORDER_PLACED", Role.CUSTOMER, {"total": order.total})
         return order, False
 
 
@@ -225,6 +228,10 @@ async def apply_transition(
 ) -> None:
     """Move a locked order to `target` and apply everything that must commit with it."""
     check_transition(order.status, target, actor)
+    if target == OrderStatus.ACCEPTED and order.payment_status != "PAID":
+        raise conflict("PAYMENT_REQUIRED", "This order has not been paid yet")
+    if target == OrderStatus.PICKED_UP and order.rider_id is None:
+        raise conflict("NO_RIDER_ASSIGNED", "No rider has accepted this order yet")
     now = await session.scalar(select(func.clock_timestamp()))
     order.status = target
     order.updated_at = now
@@ -234,9 +241,6 @@ async def apply_transition(
             seconds=get_settings().dispatch_watchdog_seconds
         )
         await enqueue_dispatch(session, order.id, "ready")
-    elif target == OrderStatus.ASSIGNED:
-        order.assigned_at = now
-        order.dispatch_deadline_at = None
     elif target in (OrderStatus.DELIVERED, OrderStatus.CANCELLED):
         order.dispatch_deadline_at = None
         if order.rider_id:

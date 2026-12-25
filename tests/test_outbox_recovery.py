@@ -197,7 +197,7 @@ async def test_worker_recovers_when_redis_loses_the_group(located):
 async def test_request_id_travels_from_http_to_the_stream(world):
     order = await world.ready_order()
     await execute("DELETE FROM outbox_events")
-    await execute("UPDATE orders SET status = 'PREPARING' WHERE id = :id", id=order["id"])
+    await execute("UPDATE orders SET status = 'ACCEPTED' WHERE id = :id", id=order["id"])
     await world.client.patch(
         f"/api/orders/{order['id']}/status",
         json={"status": "READY"},

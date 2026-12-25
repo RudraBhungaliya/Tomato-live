@@ -39,7 +39,15 @@ from app.config import get_settings  # noqa: E402
 from app.db import dispose_engine, transaction  # noqa: E402
 from app.redis_client import close_redis, get_redis  # noqa: E402
 
-KEYS = ("stream:dispatch*", "stream:locations", "dispatch:retry", "riders:geo", "rider:*", "rl:*")
+KEYS = (
+    "stream:dispatch*",
+    "stream:locations",
+    "dispatch:retry",
+    "riders:*",
+    "surge:*",
+    "rider:*",
+    "rl:*",
+)
 
 
 async def _create_database() -> None:

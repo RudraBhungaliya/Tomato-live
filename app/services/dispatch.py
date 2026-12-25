@@ -4,21 +4,55 @@ import random
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 
 from app.config import get_settings
 from app.db import read_session, transaction
 from app.errors import conflict, not_found
-from app.metrics import ASSIGN_LATENCY, DISPATCH_LATENCY, OFFERS, REDISPATCHED
+from app.geo import Point, fits_route
+from app.metrics import (
+    ASSIGN_LATENCY,
+    DISPATCH_LATENCY,
+    DOUBLE_ASSIGNMENTS,
+    OFFERS,
+    REDISPATCHED,
+)
 from app.models import DispatchOffer, Order, Restaurant, Rider
 from app.services.events import enqueue_dispatch, notify_rider, record_event
 from app.services.locations import nearby_riders
-from app.services.orders import apply_transition, close_pending_offers, lock_order, lock_rider
+from app.services.orders import close_pending_offers, lock_order, lock_rider
+from app.services.surge import current_surge, search_radius_km
 from app.state_machine import OfferStatus, OrderStatus, Role
 
-CANDIDATE_LIMIT = 50
-METRES_PER_ACTIVE_ORDER = 500  # a busy rider ranks as if this much further away
+DOUBLE_ASSIGNMENTS_24H = text(
+    "SELECT count(*) FROM (SELECT order_id FROM order_events WHERE type = 'OFFER_ACCEPTED'"
+    " AND created_at > now() - interval '24 hours' GROUP BY order_id HAVING count(*) > 1) t"
+)
+CANDIDATE_LIMIT = 200
 MAX_NO_RIDER_BACKOFF = 30
+
+
+async def _active_trips(session, rider_ids: list[UUID]) -> dict[UUID, list[tuple]]:
+    """rider id -> [(order id, [pickup, drop-off])] for the orders they are carrying."""
+    trips: dict[UUID, list[tuple]] = {}
+    if rider_ids:
+        rows = await session.execute(
+            select(Order, Restaurant)
+            .join(Restaurant, Restaurant.id == Order.restaurant_id)
+            .where(Order.rider_id.in_(rider_ids), Order.status.in_(["READY", "PICKED_UP"]))
+        )
+        for order, place in rows:
+            route = [(place.lat, place.lng), order.dropoff]
+            trips.setdefault(order.rider_id, []).append((order.id, [p for p in route if p]))
+    return trips
+
+
+def _batch_partner(trip: list[tuple], pickup: Point, dropoff: Point | None) -> UUID | None:
+    """The order to pair with, when the rider carries exactly one and this lies on its way."""
+    if len(trip) != 1:
+        return None
+    [(order_id, route)] = trip
+    return order_id if fits_route(pickup, dropoff, route) else None
 
 
 async def dispatch_order(order_id: UUID) -> str:
@@ -27,20 +61,27 @@ async def dispatch_order(order_id: UUID) -> str:
     async with read_session() as session:
         row = (
             await session.execute(
-                select(Order.status, Order.dispatch_round, Restaurant.lat, Restaurant.lng)
+                select(
+                    Order.status,
+                    Order.rider_id,
+                    Order.dispatch_round,
+                    Restaurant.lat,
+                    Restaurant.lng,
+                )
                 .join(Restaurant, Restaurant.id == Order.restaurant_id)
                 .where(Order.id == order_id)
             )
         ).one_or_none()
-    if row is None or row.status != OrderStatus.READY:
+    if row is None or row.status != OrderStatus.READY or row.rider_id:
         return "skipped"
 
-    radius = min(s.dispatch_radius_km * 2 ** min(row.dispatch_round, 10), s.dispatch_max_radius_km)
+    surge = await current_surge()
+    radius = search_radius_km(row.dispatch_round, surge)
     distances = dict(await nearby_riders(row.lat, row.lng, radius, CANDIDATE_LIMIT))
 
     async with transaction() as session:
         order = await lock_order(session, order_id)
-        if order.status != OrderStatus.READY:
+        if order.status != OrderStatus.READY or order.rider_id:
             return "skipped"
         history = (
             await session.execute(
@@ -68,11 +109,20 @@ async def dispatch_order(order_id: UUID) -> str:
                 )
             )
         )
+        # A rider on a trip is only asked if this order lies along it.
+        trips = await _active_trips(session, [r.id for r in riders if r.active_orders])
+        pickup = (row.lat, row.lng)
+        batches = {
+            r.id: partner
+            for r in riders
+            if (partner := _batch_partner(trips.get(r.id, []), pickup, order.dropoff))
+        }
+        riders = [r for r in riders if r.active_orders == 0 or r.id in batches]
         # Riders who let an earlier offer lapse are asked again only after fresh ones.
         riders.sort(
             key=lambda r: (
                 r.id in ignored,
-                distances[r.id] + METRES_PER_ACTIVE_ORDER * r.active_orders,
+                distances[r.id],
             )
         )
         chosen = riders[: s.dispatch_fanout]
@@ -101,6 +151,7 @@ async def dispatch_order(order_id: UUID) -> str:
                 round=order.dispatch_round,
                 status=OfferStatus.PENDING,
                 distance_m=round(distances[rider.id]),
+                batch_order_id=batches.get(rider.id),
                 created_at=now,
                 expires_at=expires_at,
             )
@@ -112,9 +163,15 @@ async def dispatch_order(order_id: UUID) -> str:
         await record_event(
             session,
             order,
-            "OFFER_CREATED",
+            "OFFER_SENT",
             Role.SYSTEM,
-            {"round": order.dispatch_round, "rider_ids": [str(r.id) for r in chosen]},
+            {
+                "round": order.dispatch_round,
+                "radius_km": radius,
+                "surge": surge,
+                "rider_ids": [str(r.id) for r in chosen],
+                "rider_names": [r.name for r in chosen],
+            },
         )
         waited = (now - order.ready_at).total_seconds()
 
@@ -154,8 +211,10 @@ async def accept_offer(offer_id: UUID, rider_id: UUID) -> Order:
             return order
         if order.status == OrderStatus.CANCELLED:
             raise conflict("ORDER_CANCELLED", "This order was cancelled")
-        if order.status != OrderStatus.READY:
+        if order.rider_id is not None:
             raise conflict("ORDER_ALREADY_ASSIGNED", "Another rider already took this order")
+        if order.status != OrderStatus.READY:
+            raise conflict("ORDER_NOT_READY", f"This order is {order.status}")
         if offer.status == OfferStatus.EXPIRED or (
             offer.status == OfferStatus.PENDING and offer.expires_at <= now
         ):
@@ -165,22 +224,30 @@ async def accept_offer(offer_id: UUID, rider_id: UUID) -> Order:
         if rider.active_orders >= rider.capacity:
             raise conflict("RIDER_AT_CAPACITY", "You already have the maximum number of orders")
 
+        partner = None
+        if rider.active_orders:  # decided again: their trip may have changed since the offer
+            trips = await _active_trips(session, [rider.id])
+            place = await session.get(Restaurant, order.restaurant_id)
+            partner = _batch_partner(trips.get(rider.id, []), (place.lat, place.lng), order.dropoff)
+
         offer.status = OfferStatus.ACCEPTED
+        offer.batch_order_id = partner
         offer.responded_at = now
         rider.active_orders += 1
         order.rider_id = rider.id
+        order.batch_order_id = partner
+        order.assigned_at = order.updated_at = now
+        order.dispatch_deadline_at = None
         await session.flush()
         await close_pending_offers(session, order.id, OfferStatus.SUPERSEDED)
         if rider.active_orders >= rider.capacity:
             await _lapse_open_offers(session, rider.id)
         notify_rider(session, rider.id)
-        await apply_transition(
-            session,
-            order,
-            OrderStatus.ASSIGNED,
-            Role.SYSTEM,
-            {"rider_id": str(rider.id), "rider_name": rider.name},
-        )
+        who = {"rider_id": str(rider.id), "rider_name": rider.name}
+        await record_event(session, order, "OFFER_ACCEPTED", Role.RIDER, who)
+        if partner:
+            details = {**who, "batch_order_id": str(partner)}
+            await record_event(session, order, "BATCH_ASSIGNED", Role.SYSTEM, details)
         await session.refresh(order, ["items"])
         waited = (order.assigned_at - order.ready_at).total_seconds()
     OFFERS.labels("accepted").inc()
@@ -234,7 +301,7 @@ async def _redispatch_if_idle(session, order: Order, reason: str) -> None:
         .where(DispatchOffer.order_id == order.id, DispatchOffer.status == "PENDING")
         .limit(1)
     )
-    if still_open is None and order.status == OrderStatus.READY:
+    if still_open is None and order.status == OrderStatus.READY and order.rider_id is None:
         await enqueue_dispatch(session, order.id, reason)
 
 
@@ -300,13 +367,21 @@ async def rescue_stuck_orders(batch: int = 200) -> int:
     async with transaction() as session:
         due = await session.scalars(
             select(Order.id)
-            .where(Order.status == "READY", Order.dispatch_deadline_at <= func.now())
+            .where(
+                Order.status == "READY",
+                Order.rider_id.is_(None),
+                Order.dispatch_deadline_at <= func.now(),
+            )
             .order_by(Order.dispatch_deadline_at)
             .limit(batch)
         )
         now = await session.scalar(select(func.now()))
         for order in await _lock_available_orders(session, set(due)):
-            if order.status != OrderStatus.READY or order.dispatch_deadline_at > now:
+            if (
+                order.status != OrderStatus.READY
+                or order.rider_id is not None
+                or order.dispatch_deadline_at > now
+            ):
                 continue
             order.dispatch_deadline_at = now + watchdog
             await enqueue_dispatch(session, order.id, "watchdog")
@@ -314,6 +389,14 @@ async def rescue_stuck_orders(batch: int = 200) -> int:
     if rescued:
         REDISPATCHED.inc(rescued)
     return rescued
+
+
+async def audit_assignments() -> int:
+    """The unique index makes this impossible; measured anyway, so it can be alerted on."""
+    async with read_session() as session:
+        count = await session.scalar(DOUBLE_ASSIGNMENTS_24H)
+    DOUBLE_ASSIGNMENTS.set(count)
+    return 0
 
 
 async def open_offers(rider_id: UUID) -> list[tuple[DispatchOffer, Order, Restaurant]]:
