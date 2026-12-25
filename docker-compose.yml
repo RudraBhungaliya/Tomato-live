@@ -17,6 +17,7 @@ x-app: &app
     JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-change-me-0123456789}
     WEBHOOK_SECRET: ${WEBHOOK_SECRET:-whsec_aiopen_r2_test}
     EVAL_ENABLED: ${EVAL_ENABLED:-true}
+    CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
     SUPPORT_LLM_ENABLED: ${SUPPORT_LLM_ENABLED:-false}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
@@ -67,7 +68,8 @@ services:
 
   api:
     <<: *app
-    ports: ["${API_PORT:-8000}:8000"]
+    # Loopback only: the eval endpoints hand out admin tokens.
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     stop_grace_period: 30s
     healthcheck:
       test:
@@ -111,7 +113,7 @@ services:
   simulator:
     build: { context: ., target: dev }
     profiles: [tools]
-    command: ["python", "scripts/simulator.py"]
+    command: ["python", "scripts/simulator.py", "--pace", "demo"]
     environment:
       <<: *env
       BASE_URL: http://api:8000
