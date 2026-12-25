@@ -1,25 +1,75 @@
 # Tomato Live
 
-Food ordering backend with live rider dispatch and tracking. FastAPI, PostgreSQL 16, Redis 7.
+Food ordering with live rider dispatch and tracking. FastAPI, PostgreSQL 16, Redis 7, React.
 
 An order that becomes ready is always dispatched, even if Redis or a worker dies at the worst
 moment, and it is never given to two riders.
 
+![The control tower: 100 riders, live orders and zero double assignments](docs/control-tower.png)
+
 ## Run it
 
 ```bash
-docker compose up --build            # http://localhost:8000/docs
+docker compose up --build -d --wait
+docker compose run --rm simulator    # 100 riders deliver 200 orders in about 3 minutes
 docker compose run --rm tests        # full test suite against real Postgres and Redis
-docker compose run --rm simulator    # 200 orders, 100 moving riders
 ```
 
-Set `API_PORT` if 8000 is taken. The compose file uses development secrets.
+Open http://127.0.0.1:3000 for the dashboard, http://127.0.0.1:8000/docs for the API. Both are
+published on loopback only, so nobody else on your network can reach the eval endpoints. Set
+`API_PORT` and `PUBLIC_API_URL` if 8000 is taken. The compose file uses development secrets.
+
+## A 90-second tour
+
+1. **Control tower.** Start the simulator and watch riders move while orders flow. Green riders are
+   free, amber ones are on delivery, and a purple ring means two orders on one trip.
+2. **Dispatch lab.** Fire the 20-rider race: one 200, nineteen 409. Then create a test order and let
+   its offer run out, or press "Simulate late accept", and the next three riders are asked.
+3. **Live tracking.** Pick an order to follow its rider and ETA. Ask "Why is it late?" and open
+   the tool calls to see the data behind the answer.
+
+Without the simulator, "Bring 9 demo riders online" moves riders from the browser tab.
+
+![The dispatch lab: a late accept refused, and one winner out of twenty](docs/dispatch-lab.png)
+
+## Three design questions
+
+**How do you prevent a double assignment?** Accepting locks the order row, then the rider, then the
+offer, always in that order, and checks everything again under the locks: order still unassigned,
+offer still pending and unexpired, rider below capacity. Twenty simultaneous accepts queue on the
+order row; the first commits and the rest see `rider_id` set and get 409. A partial unique index
+on accepted offers per order would reject a second one even if that code were wrong.
+
+**What if a rider accepts after the 30 seconds?** They get 409 `OFFER_EXPIRED`. Expiry is judged by
+the database clock, read after the locks are held, so a request that waited in line cannot slip
+through. The reaper expires offers every second, and the same transaction queues the next round.
+If the accept and the reaper collide, whichever takes the lock first decides.
+
+**How do location writes scale past 50k orders a day?** Pings never touch Postgres. Each one updates
+Redis (geo index, a 60-second liveness key, pub/sub), and one flusher writes breadcrumbs to a
+partitioned table in batches. 5,000 riders pinging every 4 seconds is 1,250 small Redis writes per
+second. API processes are stateless and share one pub/sub connection each, so they scale out.
+
+## What was asked, and where it is checked
+
+| Requirement | Where | Checked by |
+|---|---|---|
+| Orders, idempotency keys, state machine | `app/services/orders.py` | `test_state_machine.py`, `test_api.py` |
+| Signed, replay-safe payment webhook | `app/services/payments.py` | `test_payments.py` |
+| Dispatch, 30 s offers, one winner | `app/services/dispatch.py` | `test_dispatch_races.py`, the lab |
+| Recovery from crashes and outages | `app/workers/` | `test_outbox_recovery.py`, `test_workers.py` |
+| Location and live tracking over SSE | `app/services/locations.py`, `app/sse.py` | `test_sse.py` |
+| Support grounded in records | `app/services/support.py` | `test_support.py`, `test_overview.py` |
+| Bonus: batching | `app/geo.py`, `app/services/dispatch.py` | `test_batching_and_surge.py` |
+| Bonus: surge | `app/services/surge.py` | `test_batching_and_surge.py` |
+| Bonus: rate limiting | `app/ratelimit.py` | `test_api.py` |
 
 ## How it works
 
 ```mermaid
 flowchart LR
     client([Clients]) --> api[API and SSE]
+    web[Dashboard] -->|REST and SSE| api
     provider([Payment provider]) --> api
     api -->|order and outbox row, one transaction| pg[(PostgreSQL)]
     api <-->|positions, pub/sub, rate limits| redis[(Redis)]
@@ -53,8 +103,9 @@ cannot be picked up.
 ### Dispatch
 
 Each round offers the order to the 3 nearest riders for 30 seconds. The first to accept wins. The
-search radius grows from 3 to 6 to 10 km with each unanswered round, and starts wider under surge. Riders who declined are not
-asked again. When a rider reaches capacity, their other offers lapse at once. With no riders around, it retries with a growing delay of up to 30 seconds.
+search radius grows from 3 to 6 to 10 km with each unanswered round, and starts wider under surge.
+Riders who declined are not asked again. When a rider reaches capacity, their other offers lapse at
+once. With no riders around, it retries with a growing delay of up to 30 seconds.
 
 **Batching.** A rider carrying one order is offered a second only if its pickup or drop-off is within
 2 km of their current route. Such orders have `is_batched` and `batch_order_id` set.
@@ -134,6 +185,20 @@ The delay reason is always decided by code. By default the wording is too. With
 facts, and the rules take over if it fails. No names or addresses are sent. The default model,
 `claude-opus-5-6`, requires 30-day data retention; set `SUPPORT_LLM_MODEL` to use another.
 
+## Dashboard
+
+`web/` is React, TypeScript, Tailwind and Leaflet, served by an unprivileged nginx. The API address is
+fixed at build time (`PUBLIC_API_URL` in compose). With `EVAL_ENABLED=true` it signs itself in with
+the test accounts; otherwise it asks for a login, and the lab is unavailable.
+
+```bash
+cd web && npm ci && npm run dev    # http://localhost:3000, against the API on port 8000
+npm test && npm run build
+```
+
+Map tiles come from OpenStreetMap's public server, which is fine for a demo. Use your own tile
+provider for real traffic.
+
 ## Production
 
 Set `APP_ENV=production`. The process then refuses to start with the development JWT secret, the
@@ -167,6 +232,7 @@ metrics on `/metrics`, workers on port 9100. Worth alerting on:
 | `redis_stream_lag` growing | add dispatch workers |
 | `dispatch_dlq_size` > 0 | look at `python -m app.cli dlq-list`, fix, then `dlq-replay` |
 | `dispatch_watchdog_total` rising | jobs are being lost |
+| `double_assignments` > 0 | must never happen |
 | `dispatch_latency_seconds` p99 | time from READY to first offer |
 
 ## Tests
