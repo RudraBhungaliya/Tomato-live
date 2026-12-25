@@ -144,6 +144,34 @@ data: {"rider_id": "...", "lat": 23.021, "lng": 72.571, "at": 1798216099.03, "sp
 
 ---
 
+## Payment Webhook Security
+
+`POST /api/payments/webhook` takes no JWT; the signature is the authentication.
+
+```text
+X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(WEBHOOK_SECRET, "<t>." + raw body)>
+```
+
+1. The HMAC is computed over the **raw bytes**, before any JSON parsing, and compared in constant time. A mismatch is `401 INVALID_SIGNATURE`.
+2. A correctly signed timestamp more than 5 minutes from server time is `401 STALE_SIGNATURE`.
+3. Only then is the body validated and applied, with the order row locked.
+
+The header may carry several `v1` values, so a provider can sign with the old and new secret during a rotation.
+
+| Response | Meaning | Provider should |
+|---|---|---|
+| `200`, `result: applied` / `failed` | Payment status updated | Stop |
+| `200`, `result: duplicate` | This event `id` was already processed; nothing changed | Stop |
+| `200`, `result: ignored` / `refund_due` / `amount_mismatch` | Recorded, but the order is not marked paid | Stop |
+| `401` | Bad or stale signature | Sign again with a fresh `t` |
+| `404` | Unknown order; nothing recorded | Retry with the same event `id` |
+| `422` | Malformed body | Fix the payload |
+| `429` / `5xx` | Temporary | Retry with the same event `id` |
+
+Retries are safe because `payment_events.id` is the primary key and is written in the same transaction as the payment status. Every retry needs a current timestamp, but must keep its event `id`.
+
+---
+
 ## Key Engineering Trade-offs
 
 | Decision | Chosen Approach | Alternative Considered | Why |
