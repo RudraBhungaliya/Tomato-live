@@ -13,6 +13,7 @@ const TICK = 1500;
 const COOKING = { accept: 3_000, ready: 7_000 };
 const RIDE = { toKitchen: 8_000, toCustomer: 30_000 };
 const PER_ORDER = 3; // one dispatch round
+const GRACE = 6_000; // two browsers may still share a crew; let the other one answer first
 const REACHABLE = 65_000; // dispatch still sees a rider for a minute after the last ping
 
 type Spot = { lat: number; lng: number };
@@ -114,10 +115,13 @@ export function useDemoHelper(options: {
     }
   };
 
-  /** Refuse other people's orders at once; ignoring them would hold those up for 30 seconds. */
+  /** Refuse other people's orders early; ignoring them would hold those up for 30 seconds. */
   const declineOthers = async (rider: Actor) => {
     const offers = await api<Offer[]>(`/api/riders/${rider.id}/offers`, { token: rider.token });
-    for (const offer of offers.filter((o) => !orderIds.includes(o.order_id)))
+    const foreign = offers.filter(
+      (o) => !orderIds.includes(o.order_id) && Date.now() - Date.parse(o.created_at) > GRACE,
+    );
+    for (const offer of foreign)
       await post(`/api/riders/${rider.id}/offers/${offer.id}/decline`, rider.token);
   };
 
