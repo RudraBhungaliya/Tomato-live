@@ -40,3 +40,15 @@ jobs:
       - run: ruff format --check .
       - run: ruff check .
       - run: pytest -q
+
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the full stack
+        run: docker compose up --build --wait --wait-timeout 180 api outbox_relay dispatch_worker offer_reaper location_flusher
+      - name: Simulate traffic and check for double assignment
+        run: docker compose run --rm simulator python scripts/simulator.py --orders 60 --riders 30
+      - if: failure()
+        run: docker compose logs --tail 100
