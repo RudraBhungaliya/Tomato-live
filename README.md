@@ -54,6 +54,23 @@ Copy [`.env.example`](.env.example) to `.env` for local overrides. **Never commi
 | `CORS_ORIGINS` | *(empty)* | Extra comma-separated origins allowed by CORS (`*` rejected in production). Localhost origins are auto-allowed outside production. |
 | `VITE_API_URL` | `http://127.0.0.1:8000` | API base URL baked into the `web/` dashboard at build time. |
 
+Less common settings, with the defaults from [`app/config.py`](app/config.py):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `LOG_LEVEL` | `INFO` | Level of the JSON logs. |
+| `DOCS_ENABLED` | `true` | Serves `/docs`. |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `20` / `10` | Postgres connections per process, and extra ones under load. |
+| `REDIS_MAX_CONNECTIONS` | `200` | Redis connections per client; callers wait for a free one. |
+| `LOCATION_TTL_SECONDS` | `60` | A rider without a ping for this long counts as offline. |
+| `JWT_TTL_SECONDS` | `43200` | Token lifetime (12 hours). |
+| `WEBHOOK_SIGNATURE_HEADER` | `X-Signature` | Header that carries the webhook signature. |
+| `WEBHOOK_TOLERANCE_SECONDS` | `300` | Largest accepted age of a webhook timestamp. |
+| `OFFER_TTL_SECONDS` | `30` | How long a rider has to accept an offer. |
+| `DISPATCH_FANOUT` | `3` | Riders offered an order at once, per round. |
+
+`docker-compose.yml` passes only the variables it lists, so add these under its `environment` to change them there.
+
 Optional runtime flags documented in `.env.example`: `WORKERS_IN_API` (run workers inside a single API container), `DB_PGBOUNCER` (transaction pooling mode), `SUPPORT_LLM_ENABLED` / `SUPPORT_LLM_MODEL` / `ANTHROPIC_API_KEY` (optional LLM wording over deterministic facts), and `OTEL_EXPORTER_OTLP_ENDPOINT` (OpenTelemetry trace export).
 
 ## Test Logins & Actor Bootstrap
