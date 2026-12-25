@@ -54,7 +54,7 @@ async def test_order_is_dispatched_expired_and_redispatched(workers, client):
     rider = world.riders[0]
     [offer] = await eventually(lambda: world.offers(rider))
     assert (await world.accept(rider, offer)).status_code == 200
-    assert (await world.get(order))["status"] == "ASSIGNED"
+    assert (await world.get(order))["rider_id"] == rider["id"]
 
     async def flushed():
         return await scalar("SELECT count(*) FROM rider_location_history") >= 3

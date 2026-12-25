@@ -13,7 +13,14 @@ from app.state_machine import Role
 
 NAMESPACE = UUID("7f1f0a52-8f0b-4d53-9b3e-0d6f5e3a1c77")
 MENU = [("Margherita Pizza", 29900), ("Paneer Tikka", 24900), ("Masala Dosa", 12900)]
-RESTAURANT_LAT, RESTAURANT_LNG = 12.9716, 77.5946
+# The first one is the kitchen returned as restaurant_detail.
+KITCHENS = [
+    ("Tomato Test Kitchen", 12.9716, 77.5946),
+    ("Indiranagar Tandoor", 12.9784, 77.6408),
+    ("Koramangala Curry Co", 12.9352, 77.6245),
+    ("Malleshwaram Dosa House", 13.0035, 77.5700),
+    ("Jayanagar Pizza Works", 12.9299, 77.5826),
+]
 
 
 def _id(name: str) -> UUID:
@@ -39,12 +46,13 @@ def _actor(user: dict) -> dict:
     }
 
 
-async def eval_actors(rider_count: int) -> dict:
+async def eval_actors(rider_count: int, prefix: str = "eval") -> dict:
     customer = _user("eval-customer", Role.CUSTOMER)
     owner = _user("eval-restaurant", Role.RESTAURANT)
     admin = _user("eval-admin", Role.ADMIN)
-    riders = [_user(f"eval-rider-{n:03d}", Role.RIDER) for n in range(1, rider_count + 1)]
-    restaurant_id = _id("restaurant")
+    riders = [_user(f"{prefix}-rider-{n:03d}", Role.RIDER) for n in range(1, rider_count + 1)]
+    # Ids of the first kitchen predate the others and must not change.
+    kitchen_ids = [_id("restaurant"), *(_id(name) for name, *_ in KITCHENS[1:])]
 
     async with transaction() as session:
         await session.execute(text("SELECT pg_advisory_xact_lock(hashtext('eval_actors'))"))
@@ -57,32 +65,37 @@ async def eval_actors(rider_count: int) -> dict:
         await ensure(
             Restaurant,
             [
-                {
-                    "id": restaurant_id,
-                    "owner_id": owner["id"],
-                    "name": "Tomato Test Kitchen",
-                    "lat": RESTAURANT_LAT,
-                    "lng": RESTAURANT_LNG,
-                }
+                {"id": id, "owner_id": owner["id"], "name": name, "lat": lat, "lng": lng}
+                for id, (name, lat, lng) in zip(kitchen_ids, KITCHENS, strict=True)
             ],
         )
         await ensure(
             MenuItem,
             [
-                {"id": _id(name), "restaurant_id": restaurant_id, "name": name, "price": price}
-                for name, price in MENU
+                {
+                    "id": _id(dish if n == 0 else f"{id}:{dish}"),
+                    "restaurant_id": id,
+                    "name": dish,
+                    "price": price,
+                }
+                for n, id in enumerate(kitchen_ids)
+                for dish, price in MENU
             ],
         )
-        restaurant = await session.scalar(
-            select(Restaurant)
-            .where(Restaurant.id == restaurant_id)
-            .options(selectinload(Restaurant.menu))
-        )
+        found = {
+            r.id: r
+            for r in await session.scalars(
+                select(Restaurant)
+                .where(Restaurant.id.in_(kitchen_ids))
+                .options(selectinload(Restaurant.menu))
+            )
+        }
 
     return {
         "customer": _actor(customer),
-        "restaurant": {**_actor(owner), "restaurant_id": restaurant_id},
+        "restaurant": {**_actor(owner), "restaurant_id": kitchen_ids[0]},
         "admin": _actor(admin),
         "riders": [_actor(r) for r in riders],
-        "restaurant_detail": restaurant,
+        "restaurant_detail": found[kitchen_ids[0]],
+        "restaurants": [found[id] for id in kitchen_ids],
     }

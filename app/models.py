@@ -69,6 +69,8 @@ class Order(Base):
     delivery_address: Mapped[str]
     delivery_lat: Mapped[float | None]
     delivery_lng: Mapped[float | None]
+    surge_multiplier: Mapped[float] = mapped_column(default=1.0)
+    batch_order_id: Mapped[UUID | None]  # the other order on the same trip
     idempotency_key: Mapped[str | None]
     request_hash: Mapped[str | None]
     dispatch_round: Mapped[int] = mapped_column(default=0)
@@ -79,6 +81,14 @@ class Order(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
     items: Mapped[list["OrderItem"]] = relationship(lazy="raise", order_by="OrderItem.id")
+
+    @property
+    def is_batched(self) -> bool:
+        return self.batch_order_id is not None
+
+    @property
+    def dropoff(self) -> tuple[float, float] | None:
+        return None if self.delivery_lat is None else (self.delivery_lat, self.delivery_lng)
 
 
 class OrderItem(Base):
@@ -102,6 +112,7 @@ class DispatchOffer(Base):
     created_at: Mapped[datetime]
     expires_at: Mapped[datetime]
     responded_at: Mapped[datetime | None]
+    batch_order_id: Mapped[UUID | None]
 
 
 class PaymentEvent(Base):

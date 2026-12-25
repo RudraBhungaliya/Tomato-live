@@ -29,6 +29,8 @@ def offer_out(offer: DispatchOffer, order: Order, restaurant: Restaurant) -> Off
         order_total=order.total,
         restaurant=RestaurantOut.model_validate(restaurant),
         delivery_address=order.delivery_address,
+        is_batched=offer.batch_order_id is not None,
+        batch_order_id=offer.batch_order_id,
     )
 
 

@@ -1,7 +1,10 @@
 """Order lifecycle: which transitions exist and who may trigger them.
 
-PENDING_PAYMENT -> CONFIRMED -> PREPARING -> READY -> ASSIGNED -> PICKED_UP -> DELIVERED
-Every state before PICKED_UP can also move to CANCELLED, depending on the actor.
+PLACED -> ACCEPTED -> (PREPARING) -> READY -> PICKED_UP -> DELIVERED, or CANCELLED before pickup.
+
+Payment and rider assignment are facts about an order, not states: they live in
+payment_status and rider_id. An order cannot be ACCEPTED before it is paid, nor PICKED_UP
+before a rider has it.
 """
 
 from enum import StrEnum
@@ -14,15 +17,14 @@ class Role(StrEnum):
     RESTAURANT = "RESTAURANT"
     RIDER = "RIDER"
     ADMIN = "ADMIN"
-    SYSTEM = "SYSTEM"  # payment webhook and offer acceptance; never a login role
+    SYSTEM = "SYSTEM"  # payments and dispatch; never a login role
 
 
 class OrderStatus(StrEnum):
-    PENDING_PAYMENT = "PENDING_PAYMENT"
-    CONFIRMED = "CONFIRMED"
+    PLACED = "PLACED"
+    ACCEPTED = "ACCEPTED"
     PREPARING = "PREPARING"
     READY = "READY"
-    ASSIGNED = "ASSIGNED"
     PICKED_UP = "PICKED_UP"
     DELIVERED = "DELIVERED"
     CANCELLED = "CANCELLED"
@@ -40,28 +42,16 @@ class OfferStatus(StrEnum):
 S, R = OrderStatus, Role
 TERMINAL = frozenset({S.DELIVERED, S.CANCELLED})
 
+KITCHEN = frozenset({R.RESTAURANT, R.ADMIN})
+DELIVERY = frozenset({R.RIDER, R.ADMIN})
+ANY_SIDE = KITCHEN | {R.CUSTOMER}
+
 TRANSITIONS: dict[OrderStatus, dict[OrderStatus, frozenset[Role]]] = {
-    S.PENDING_PAYMENT: {
-        S.CONFIRMED: frozenset({R.SYSTEM}),
-        S.CANCELLED: frozenset({R.CUSTOMER, R.RESTAURANT, R.ADMIN}),
-    },
-    S.CONFIRMED: {
-        S.PREPARING: frozenset({R.RESTAURANT, R.ADMIN}),
-        S.CANCELLED: frozenset({R.CUSTOMER, R.RESTAURANT, R.ADMIN}),
-    },
-    S.PREPARING: {
-        S.READY: frozenset({R.RESTAURANT, R.ADMIN}),
-        S.CANCELLED: frozenset({R.RESTAURANT, R.ADMIN}),
-    },
-    S.READY: {
-        S.ASSIGNED: frozenset({R.SYSTEM}),
-        S.CANCELLED: frozenset({R.RESTAURANT, R.ADMIN}),
-    },
-    S.ASSIGNED: {
-        S.PICKED_UP: frozenset({R.RIDER, R.ADMIN}),
-        S.CANCELLED: frozenset({R.ADMIN}),
-    },
-    S.PICKED_UP: {S.DELIVERED: frozenset({R.RIDER, R.ADMIN})},
+    S.PLACED: {S.ACCEPTED: KITCHEN, S.CANCELLED: ANY_SIDE},
+    S.ACCEPTED: {S.PREPARING: KITCHEN, S.READY: KITCHEN, S.CANCELLED: ANY_SIDE},
+    S.PREPARING: {S.READY: KITCHEN, S.CANCELLED: KITCHEN},
+    S.READY: {S.PICKED_UP: DELIVERY, S.CANCELLED: KITCHEN},
+    S.PICKED_UP: {S.DELIVERED: DELIVERY},
     S.DELIVERED: {},
     S.CANCELLED: {},
 }

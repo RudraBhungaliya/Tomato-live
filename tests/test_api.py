@@ -67,6 +67,7 @@ async def test_every_error_has_the_same_shape(client, method, path, status, code
     error = response.json()["error"]
     assert error["code"] == code
     assert set(error) == {"code", "message", "details", "request_id"}
+    assert isinstance(error["details"], dict)
 
 
 async def test_unknown_fields_are_rejected(world):
@@ -103,7 +104,11 @@ async def test_rate_limit_is_per_user(world, settings):
         for _ in range(5)
     ]
     assert codes == [200, 200, 200, 429, 429]
+    blocked = await world.client.get("/api/orders", headers=auth(world.customer))
+    assert 0 < int(blocked.headers["retry-after"]) <= 60
+    assert blocked.headers["x-ratelimit-remaining"] == "0"
     other = await world.client.get("/api/orders", headers=auth(world.admin))
+    assert other.headers["x-ratelimit-remaining"] == "2"
     assert other.status_code == 200
 
 

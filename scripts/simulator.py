@@ -2,7 +2,9 @@
 
     python scripts/simulator.py --orders 200 --riders 100
 
-Riders move, listen on their offer stream, and race to accept. Latency is measured here, on
+Riders travel to the restaurant and then to the customer, listen on their offer stream, and
+race to accept. `--pace demo` spreads the orders out so there is something to watch on the
+dashboard; `--pace fast` measures throughput. Latency is measured here, on
 one clock: from sending READY until the first rider sees the offer, and until assignment.
 Needs EVAL_ENABLED=true. Set DATABASE_URL to also check the result in Postgres.
 """
@@ -20,20 +22,29 @@ import httpx
 
 from app.security import sign_webhook
 
-READY_RATE = 10  # orders becoming READY per second
+PACES = {
+    # orders per second, seconds between pings, seconds for a full trip
+    "fast": (10, 2, 1),
+    "demo": (1.5, 2, 30),
+}
 
 
 class Simulation:
-    def __init__(self, client: httpx.AsyncClient, actors: dict, orders: int):
+    def __init__(self, client: httpx.AsyncClient, actors: dict, orders: int, pace: str):
         self.client = client
         self.actors = actors
         self.count = orders
+        self.rate, self.ping_every, self.trip_seconds = PACES[pace]
+        self.kitchens = {k["id"]: k for k in actors["restaurants"]}
+        self.positions: dict[str, tuple[float, float]] = {}
+        self.routes: dict[str, list[tuple[tuple[float, float], float]]] = {}
         self.ready_at: dict[str, float] = {}
         self.first_offer: dict[str, float] = {}
         self.assigned: dict[str, float] = {}
         self.winners: dict[str, list[str]] = {}
         self.delivered: set[str] = set()
         self.responses: Counter = Counter()
+        self.batched = 0
         self.done = asyncio.Event()
         self.background: set[asyncio.Task] = set()
 
@@ -51,16 +62,41 @@ class Simulation:
         return response
 
     async def move(self, rider: dict) -> None:
-        detail = self.actors["restaurant_detail"]
-        lat = detail["lat"] + random.uniform(-0.02, 0.02)
-        lng = detail["lng"] + random.uniform(-0.02, 0.02)
+        """Ping forever: towards the next stop of the route, or cruising around."""
+        me = rider["id"]
+        near = random.choice(list(self.kitchens.values()))
+        self.positions[me] = (
+            near["lat"] + random.uniform(-0.02, 0.02),
+            near["lng"] + random.uniform(-0.02, 0.02),
+        )
+        self.routes[me] = []
+        heading = (0.0, 0.0)
         while not self.done.is_set():
-            lat += random.uniform(-0.0005, 0.0005)
-            lng += random.uniform(-0.0005, 0.0005)
+            lat, lng = self.positions[me]
+            if self.routes[me]:
+                (to_lat, to_lng), arrive_at = self.routes[me][0]
+                left = max(arrive_at - time.perf_counter(), 0.01)
+                share = min(self.ping_every / left, 1)
+                lat, lng = lat + (to_lat - lat) * share, lng + (to_lng - lng) * share
+            else:
+                if random.random() < 0.2 or heading == (0.0, 0.0):
+                    heading = (random.uniform(-3e-4, 3e-4), random.uniform(-3e-4, 3e-4))
+                lat, lng = lat + heading[0], lng + heading[1]
+            self.positions[me] = (lat, lng)
             await self.call(
-                "POST", f"/api/riders/{rider['id']}/location", rider, json={"lat": lat, "lng": lng}
+                "POST", f"/api/riders/{me}/location", rider, json={"lat": lat, "lng": lng}
             )
-            await asyncio.sleep(random.uniform(1.5, 2.5))
+            await asyncio.sleep(self.ping_every * random.uniform(0.8, 1.2))
+
+    async def travel(self, rider_id: str, stop: tuple[float, float]) -> None:
+        """Queue a stop and wait until the rider gets there."""
+        route = self.routes[rider_id]
+        begins = max([time.perf_counter(), *(at for _, at in route)])
+        leg = (stop, begins + self.trip_seconds / 2 * random.uniform(0.7, 1.3))
+        route.append(leg)
+        await asyncio.sleep(leg[1] - time.perf_counter())
+        self.positions[rider_id] = stop
+        route.remove(leg)
 
     async def listen(self, rider: dict) -> None:
         path = f"/api/riders/{rider['id']}/offers/stream"
@@ -91,23 +127,31 @@ class Simulation:
         self.responses["ACCEPTED"] += 1
         self.assigned.setdefault(order_id, time.perf_counter())
         self.winners.setdefault(order_id, []).append(rider["id"])
-        for status in ("PICKED_UP", "DELIVERED"):
-            await asyncio.sleep(random.uniform(0.2, 0.6))
+        self.batched += response.json()["is_batched"]
+        kitchen, order = offer["restaurant"], response.json()
+        stops = {
+            "PICKED_UP": (kitchen["lat"], kitchen["lng"]),
+            "DELIVERED": (order["delivery_lat"], order["delivery_lng"]),
+        }
+        for status, stop in stops.items():
+            await self.travel(rider["id"], stop)
             await self.call(
-                "PATCH", f"/api/orders/{order_id}/status", rider, json={"status": status}
+                "POST", f"/api/orders/{order_id}/status", rider, json={"status": status}
             )
         self.delivered.add(order_id)
         if len(self.delivered) == self.count:
             self.done.set()
 
     async def place(self, number: int) -> None:
-        await asyncio.sleep(number / READY_RATE)
+        await asyncio.sleep(number / self.rate)
         customer, restaurant = self.actors["customer"], self.actors["restaurant"]
-        detail = self.actors["restaurant_detail"]
+        detail = random.choice(list(self.kitchens.values()))
         body = {
             "restaurant_id": detail["id"],
             "items": [{"menu_item_id": random.choice(detail["menu"])["id"], "quantity": 1}],
             "delivery_address": f"House {number}",
+            "delivery_lat": detail["lat"] + random.uniform(-0.02, 0.02),
+            "delivery_lng": detail["lng"] + random.uniform(-0.02, 0.02),
         }
         order = (await self.call("POST", "/api/orders", customer, json=body)).json()
         event = {
@@ -116,12 +160,12 @@ class Simulation:
             "data": {"order_id": order["id"], "amount": order["total"]},
         }
         raw = json.dumps(event).encode()
-        signature = {"X-Webhook-Signature": sign_webhook(raw, int(time.time()))}
+        signature = {"X-Signature": sign_webhook(raw, int(time.time()))}
         await self.call("POST", "/api/payments/webhook", content=raw, headers=signature)
         path = f"/api/orders/{order['id']}/status"
-        await self.call("PATCH", path, restaurant, json={"status": "PREPARING"})
+        await self.call("POST", path, restaurant, json={"status": "ACCEPTED"})
         self.ready_at[order["id"]] = time.perf_counter()
-        await self.call("PATCH", path, restaurant, json={"status": "READY"})
+        await self.call("POST", path, restaurant, json={"status": "READY"})
 
     async def run(self, seconds: float) -> None:
         riders = self.actors["riders"]
@@ -164,13 +208,13 @@ async def check_database(url: str, order_ids: list[str]) -> bool:
             order_ids,
         )
         repeated = await conn.fetchval(
-            "SELECT count(*) FROM (SELECT order_id FROM order_events WHERE type = 'ORDER_ASSIGNED'"
+            "SELECT count(*) FROM (SELECT order_id FROM order_events WHERE type = 'OFFER_ACCEPTED'"
             " AND order_id = ANY($1::uuid[]) GROUP BY 1 HAVING count(*) > 1) t",
             order_ids,
         )
         drift = await conn.fetchval(
             "SELECT count(*) FROM riders r WHERE active_orders <> (SELECT count(*) FROM orders o"
-            " WHERE o.rider_id = r.id AND o.status IN ('ASSIGNED', 'PICKED_UP'))"
+            " WHERE o.rider_id = r.id AND o.status IN ('READY', 'PICKED_UP'))"
         )
     finally:
         await conn.close()
@@ -184,7 +228,8 @@ async def main() -> int:
     parser.add_argument("--base-url", default=os.environ.get("BASE_URL", "http://localhost:8000"))
     parser.add_argument("--orders", type=int, default=200)
     parser.add_argument("--riders", type=int, default=100)
-    parser.add_argument("--timeout", type=float, default=120)
+    parser.add_argument("--pace", choices=PACES, default="fast")
+    parser.add_argument("--timeout", type=float, default=300)
     args = parser.parse_args()
 
     limits = httpx.Limits(max_connections=args.riders + 200)
@@ -194,7 +239,7 @@ async def main() -> int:
             print("The simulator needs EVAL_ENABLED=true on the API")
             return 2
         response.raise_for_status()
-        simulation = Simulation(client, response.json(), args.orders)
+        simulation = Simulation(client, response.json(), args.orders, args.pace)
         started = time.perf_counter()
         await simulation.run(args.timeout)
         elapsed = time.perf_counter() - started
@@ -202,6 +247,7 @@ async def main() -> int:
     s = simulation
     print(f"\n{args.orders} orders, {args.riders} moving riders, {elapsed:.1f}s")
     print(f"Delivered {len(s.delivered)}/{args.orders}; accept responses: {dict(s.responses)}")
+    print(f"Second orders batched onto a trip {s.batched}")
     percentiles(
         "READY to offer seen",
         [t - s.ready_at[o] for o, t in s.first_offer.items() if o in s.ready_at],

@@ -6,7 +6,7 @@ from app.db import transaction
 from app.models import Order, PaymentEvent
 from app.schemas import PaymentWebhook
 from app.services.events import record_event
-from app.services.orders import apply_transition, lock_order
+from app.services.orders import lock_order
 from app.state_machine import OrderStatus, Role
 
 
@@ -34,7 +34,7 @@ async def process_payment(event: PaymentWebhook, payload: dict) -> str:
         details = {"payment_event_id": event.id, "amount": event.data.amount}
         if result == "applied":
             order.payment_status = "PAID"
-            await apply_transition(session, order, OrderStatus.CONFIRMED, Role.SYSTEM, details)
+            await record_event(session, order, "PAYMENT_SUCCEEDED", Role.SYSTEM, details)
         elif result == "refund_due":
             order.payment_status = "REFUND_DUE"
             await record_event(session, order, "PAYMENT_AFTER_CANCEL", Role.SYSTEM, details)
@@ -53,13 +53,12 @@ async def process_payment(event: PaymentWebhook, payload: dict) -> str:
 
 
 def _decide(order: Order, event: PaymentWebhook) -> str:
+    unpaid = order.payment_status in ("PENDING", "FAILED")
     if event.type == "payment.failed":
         # A late failure must not undo a payment that already went through.
-        return "failed" if order.status == OrderStatus.PENDING_PAYMENT else "ignored"
+        return "failed" if unpaid and order.status == OrderStatus.PLACED else "ignored"
     if event.data.amount != order.total or event.data.currency not in (None, order.currency):
         return "amount_mismatch"
-    if order.status == OrderStatus.PENDING_PAYMENT:
-        return "applied"
-    if order.status == OrderStatus.CANCELLED and order.payment_status != "REFUND_DUE":
-        return "refund_due"
-    return "ignored"
+    if not unpaid:
+        return "ignored"
+    return "refund_due" if order.status == OrderStatus.CANCELLED else "applied"

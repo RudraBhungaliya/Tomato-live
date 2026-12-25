@@ -58,28 +58,32 @@ async def test_customer_follows_an_order_live(server):
     for rider in world.riders:
         await world.locate(rider)
     order = await world.place()
-    url = f"/api/orders/{order['id']}/events"
+    url = f"/api/orders/{order['id']}/track"
     async with client.stream("GET", url, headers=auth(world.customer)) as response:
         assert response.headers["content-type"].startswith("text/event-stream")
         stream = Stream(response)
         snapshot = await stream.next()
-        assert (snapshot["event"], snapshot["data"]["status"]) == ("snapshot", "PENDING_PAYMENT")
+        assert (snapshot["event"], snapshot["data"]["status"]) == ("snapshot", "PLACED")
         assert 'sse_active_connections{kind="order"} 1.0' in (await client.get("/metrics")).text
 
         await world.webhook(world.payment(order))
-        await world.set_status(order, "PREPARING")
+        await world.set_status(order, "ACCEPTED")
         await world.set_status(order, "READY")
         await dispatch_order(UUID(order["id"]))
         rider = world.riders[0]
         await world.accept(rider, (await world.offers(rider))[0])
         types = [(await stream.next())["data"]["type"] for _ in range(4)]
-        assert types == ["ORDER_CONFIRMED", "ORDER_PREPARING", "ORDER_READY", "ORDER_ASSIGNED"]
+        assert types == ["PAYMENT_SUCCEEDED", "ORDER_ACCEPTED", "ORDER_READY", "OFFER_ACCEPTED"]
 
-        await asyncio.sleep(0.2)
-        await world.locate(rider, 0.002)
-        location = await stream.next()
-        assert location["event"] == "location"
-        assert location["data"]["rider_id"] == rider["id"]
+        # The rider's last known position is sent at once, then every ping.
+        for offset in (None, 0.002):
+            if offset:
+                await world.locate(rider, offset)
+            location = await stream.next()
+            assert location["event"] == "location"
+            assert location["data"]["rider_id"] == rider["id"]
+            assert 0 < location["data"]["distance_km"] < 5
+            assert location["data"]["eta_seconds"] > 0
 
         await world.set_status(order, "PICKED_UP", rider)
         await world.set_status(order, "DELIVERED", rider)
@@ -92,10 +96,10 @@ async def test_customer_follows_an_order_live(server):
         stream = Stream(response)
         replay = [await stream.next() for _ in range(7)]
     assert [e["data"].get("type") for e in replay] == [
-        "ORDER_CONFIRMED",
-        "ORDER_PREPARING",
+        "PAYMENT_SUCCEEDED",
+        "ORDER_ACCEPTED",
         "ORDER_READY",
-        "ORDER_ASSIGNED",
+        "OFFER_ACCEPTED",
         "ORDER_PICKED_UP",
         "ORDER_DELIVERED",
         None,
@@ -123,7 +127,7 @@ async def test_sigterm_closes_streams_and_exits_quickly(server):
     client, process = server
     world = await World.create(client)
     order = await world.place()
-    url = f"/api/orders/{order['id']}/events"
+    url = f"/api/orders/{order['id']}/track"
     async with client.stream("GET", url, headers=auth(world.customer)) as response:
         stream = Stream(response)
         await stream.next()

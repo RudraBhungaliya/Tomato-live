@@ -132,7 +132,7 @@ async def test_accepts_racing_the_reaper_never_deadlock_or_double_assign(client,
 
     assert {code(r) for r in responses} <= {"WON", "ORDER_ALREADY_ASSIGNED", "OFFER_EXPIRED"}
     wins = sum(code(r) == "WON" for r in responses)
-    assert wins == await scalar("SELECT count(*) FROM orders WHERE status = 'ASSIGNED'")
+    assert wins == await scalar("SELECT count(*) FROM orders WHERE rider_id IS NOT NULL")
     assert wins == await scalar("SELECT sum(active_orders) FROM riders")
     assert (
         await fetch(

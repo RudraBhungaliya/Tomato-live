@@ -46,7 +46,8 @@ async def get_order(order_id: UUID, principal: Principal = Depends(current_princ
         return OrderOut.model_validate(await orders.get_order(session, order_id, principal))
 
 
-@router.patch("/{order_id}/status")
+@router.post("/{order_id}/status")
+@router.patch("/{order_id}/status", include_in_schema=False)
 async def change_status(
     order_id: UUID, body: StatusChange, principal: Principal = Depends(current_principal)
 ) -> OrderOut:
@@ -75,6 +76,7 @@ async def timeline(
     return [OrderEventOut.model_validate(e) for e in events]
 
 
+@router.get("/{order_id}/track", response_class=StreamingResponse)
 @router.get("/{order_id}/events", response_class=StreamingResponse)
 async def stream_order(
     order_id: UUID,

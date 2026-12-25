@@ -24,16 +24,20 @@ from app.logs import describe, get_logger
 from app.metrics import SSE_ACTIVE
 from app.models import OrderEvent
 from app.redis_client import make_redis, order_channel, rider_channel, rider_location_channel
-from app.schemas import OrderEventOut, OrderOut
+from app.schemas import OrderEventOut, OrderOut, Overview
 from app.security import Principal
 from app.services.dispatch import open_offers
+from app.services.eta import eta_fields, pickup_point
 from app.services.events import events_after
+from app.services.locations import last_position
 from app.services.orders import get_order
-from app.state_machine import TERMINAL, OrderStatus
+from app.services.overview import overview
+from app.state_machine import TERMINAL
 
 log = get_logger()
 CONTROL_CHANNEL = "sse:control"  # keeps the subscriber connection open with no clients
 QUEUE_SIZE = 100
+OPS_PUSH_SECONDS = 1.0
 CLOSE = object()
 
 
@@ -153,6 +157,23 @@ def closing_frame() -> str:
     return f"retry: {random.randint(500, 5000)}\n" + frame("server_shutdown", {})
 
 
+async def _known_position(rider_id: UUID):
+    try:
+        return await last_position(rider_id)
+    except (RedisError, OSError):
+        return None  # the next ping will bring it
+
+
+async def ops_stream(principal: Principal) -> AsyncIterator[str]:
+    """The ops overview, pushed every second."""
+    async with hub.open("ops") as sub:
+        while True:
+            yield frame("overview", Overview.model_validate(await overview(), from_attributes=True))
+            if await sub.next(OPS_PUSH_SECONDS) is CLOSE or time.time() >= principal.expires_at:
+                yield closing_frame()
+                return
+
+
 async def order_stream(
     order_id: UUID, principal: Principal, last_event_id: int | None
 ) -> AsyncIterator[str]:
@@ -160,7 +181,9 @@ async def order_stream(
     async with hub.open("order") as sub:
         # Subscribe before reading, so nothing falls between the snapshot and the first wake-up.
         await sub.add(order_channel(order_id))
+        following = False
         async with read_session() as session:
+            pickup = await pickup_point(session, order_id)
             if last_event_id is None:
                 last_event_id = await session.scalar(
                     select(func.coalesce(func.max(OrderEvent.id), 0)).where(
@@ -179,8 +202,13 @@ async def order_stream(
             if order.status in TERMINAL:
                 yield frame("end", {"status": order.status})
                 return
-            if order.status in (OrderStatus.ASSIGNED, OrderStatus.PICKED_UP):
+            if order.rider_id and not following:
+                following = True
                 await sub.add(rider_location_channel(order.rider_id))
+                if known := await _known_position(order.rider_id):
+                    (lat, lng), speed = known
+                    known = {"rider_id": order.rider_id, "lat": lat, "lng": lng}
+                    yield frame("location", {**known, **eta_fields(order, pickup, lat, lng, speed)})
 
             while True:  # positions are forwarded as they are; anything else re-reads the log
                 item = await sub.next(heartbeat)
@@ -193,7 +221,9 @@ async def order_stream(
                 channel, data = item
                 if channel == order_channel(order_id):
                     break
-                yield frame("location", json.loads(data))
+                ping = json.loads(data)
+                eta = eta_fields(order, pickup, ping["lat"], ping["lng"], ping["speed_kmh"])
+                yield frame("location", {**ping, **eta})
 
 
 async def rider_stream(rider_id: UUID, principal: Principal) -> AsyncIterator[str]:
