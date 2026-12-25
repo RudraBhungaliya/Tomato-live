@@ -1,46 +1,84 @@
-import { Activity, FlaskConical, MapPin, Radar } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import {
+  Activity,
+  Bike,
+  ChefHat,
+  FlaskConical,
+  LogOut,
+  type LucideIcon,
+  MapPin,
+  Radar,
+  UtensilsCrossed,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, message, post } from "./api";
 import { Boundary } from "./components/Boundary";
 import { SignIn } from "./components/SignIn";
 import { Badge, Button, Empty, StreamPill } from "./components/ui";
-import { useDemoRiders, useStream } from "./hooks";
-import type { Actor, Actors, Overview } from "./types";
+import { useDemoHelper } from "./helper";
+import { useStored, useStream } from "./hooks";
+import type { Actor, Actors, Order as OrderType, Overview, Restaurant } from "./types";
 import { Health } from "./views/Health";
+import { Kitchen } from "./views/Kitchen";
 import { Lab } from "./views/Lab";
+import { Order } from "./views/Order";
+import { Rider } from "./views/Rider";
 import { Tower } from "./views/Tower";
 import { Track } from "./views/Track";
 
+type Role = "CUSTOMER" | "RESTAURANT" | "RIDER" | "ADMIN";
+const ROLES: [Role, string][] = [
+  ["CUSTOMER", "Customer"],
+  ["RESTAURANT", "Restaurant"],
+  ["RIDER", "Rider"],
+  ["ADMIN", "Operations"],
+];
 const VIEWS = [
-  { id: "tower", label: "Control tower", icon: Radar },
-  { id: "track", label: "Live tracking", icon: MapPin },
-  { id: "lab", label: "Dispatch lab", icon: FlaskConical },
-  { id: "health", label: "System health", icon: Activity },
-] as const;
-type View = (typeof VIEWS)[number]["id"];
+  { id: "order", role: "CUSTOMER", label: "Order food", icon: UtensilsCrossed },
+  { id: "track", role: "CUSTOMER", label: "My orders", icon: MapPin },
+  { id: "kitchen", role: "RESTAURANT", label: "Kitchen", icon: ChefHat },
+  { id: "rider", role: "RIDER", label: "Deliveries", icon: Bike },
+  { id: "tower", role: "ADMIN", label: "Control tower", icon: Radar },
+  { id: "lab", role: "ADMIN", label: "Dispatch lab", icon: FlaskConical },
+  { id: "health", role: "ADMIN", label: "System health", icon: Activity },
+] as const satisfies { id: string; role: Role; label: string; icon: LucideIcon }[];
+type View = (typeof VIEWS)[number];
 
-const DEMO_RIDERS = 9; // enough for three rounds of three
-const NO_RIDERS: Actor[] = [];
+// The simulator moves riders 1 to 100. The helper has its own, and one more is you.
+const SIMULATED = 100;
+const HELPERS = 9;
 
-const viewFromHash = (): View =>
-  VIEWS.find((v) => `#${v.id}` === window.location.hash)?.id ?? "tower";
+const hashView = (): View | undefined => VIEWS.find((v) => `#${v.id}` === window.location.hash);
+const go = (id: View["id"]) => {
+  window.location.hash = id;
+};
 
 export function App() {
-  const [view, setView] = useState<View>(viewFromHash);
+  const [chosen, setChosen] = useState(hashView);
   const [actors, setActors] = useState<Actors | null>(null);
-  const [user, setUser] = useState<Actor | null>(null);
+  const [user, setUser] = useStored<Actor | null>("tomato.user", null, sessionStorage);
   const [mode, setMode] = useState<"loading" | "demo" | "sign-in" | "error">("loading");
   const [error, setError] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [restaurants, setRestaurants] = useState<Restaurant[] | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
-  const [driving, setDriving] = useState(false);
+  const [mine, setMine] = useStored<string[]>("tomato.orders", []);
+  const [cooking, setCooking] = useStored("tomato.cooking", false, sessionStorage);
+  const [riding, setRiding] = useStored("tomato.riding", false, sessionStorage);
+  const [cruising, setCruising] = useState(false);
 
   const start = useCallback(async () => {
     setMode("loading");
     try {
       const config = await api<{ eval_enabled: boolean }>("/api/ops/config");
-      if (config.eval_enabled) setActors(await post<Actors>("/api/eval/actors?riders=100"));
-      setMode(config.eval_enabled ? "demo" : "sign-in");
+      if (config.eval_enabled) {
+        const all = await post<Actors>(`/api/eval/actors?riders=${SIMULATED + HELPERS + 1}`);
+        setActors(all);
+        setRestaurants(all.restaurants);
+        setMode("demo");
+      } else {
+        setRestaurants(await api<Restaurant[]>("/api/restaurants"));
+        setMode("sign-in");
+      }
     } catch (e) {
       setError(message(e));
       setMode("error");
@@ -49,37 +87,44 @@ export function App() {
   useEffect(() => void start(), [start]);
 
   useEffect(() => {
-    const onHash = () => setView(viewFromHash());
+    const onHash = () => setChosen(hashView());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+
+  // A saved session may have expired since; then ask again instead of failing everywhere.
+  useEffect(() => {
+    if (mode !== "sign-in" || !user) return;
+    api("/api/auth/me", { token: user.token }).catch((e) => e.status === 401 && setUser(null));
+  }, [mode, user, setUser]);
 
   const admin = actors?.admin ?? (user?.role === "ADMIN" ? user : undefined);
   const stream = useStream(admin ? "/api/ops/stream" : null, admin?.token, {
     overview: (data: Overview) => setOverview(data),
   });
-
-  // The simulator moves the same riders, so step aside as soon as it is running.
   const online = overview?.online_riders ?? 0;
-  useEffect(() => {
-    if (online > DEMO_RIDERS) setDriving(false);
-  }, [online]);
-  const [demoRiders, setDemoRiders] = useState<Actor[]>(NO_RIDERS);
-  useEffect(() => setDemoRiders(actors?.riders.slice(0, DEMO_RIDERS) ?? NO_RIDERS), [actors]);
-  useDemoRiders(demoRiders, actors?.restaurants ?? [], driving);
 
-  const go = (next: View) => {
-    window.location.hash = next;
+  const helpers = useMemo(
+    () => actors?.riders.slice(SIMULATED, SIMULATED + HELPERS) ?? [],
+    [actors],
+  );
+  // The helper steps aside for whichever role you take over.
+  const roles = { kitchen: !cooking, rider: !riding };
+  useDemoHelper({ actors, riders: helpers, orderIds: mine, roles, cruising });
+
+  const placed = (order: OrderType) => {
+    setMine((ids) => [order.id, ...ids].slice(0, 20));
+    openOrder(order.id);
   };
   const openOrder = (id: string) => {
     setOrderId(id);
     go("track");
   };
 
-  if (mode === "loading") return <Empty title="Connecting to the API" />;
+  if (mode === "loading") return <Empty title="Getting things ready" />;
   if (mode === "error")
     return (
-      <Empty title="The API is not answering">
+      <Empty title="We can't reach the kitchen">
         <p className="mb-4">{error}. Start it with docker compose up.</p>
         <Button primary onClick={start}>
           Try again
@@ -88,79 +133,150 @@ export function App() {
     );
   if (mode === "sign-in" && !user) return <SignIn onSignIn={setUser} />;
 
-  const viewer = actors?.customer ?? user!;
+  const demo = actors !== null;
+  const allowed = VIEWS.filter((v) => demo || v.role === user!.role);
+  const view = allowed.find((v) => v.id === chosen?.id) ?? allowed[0]!;
+  const me = (role: Role): Actor =>
+    !actors
+      ? user!
+      : role === "CUSTOMER"
+        ? actors.customer
+        : role === "RESTAURANT"
+          ? actors.restaurant
+          : role === "RIDER"
+            ? actors.riders.at(-1)!
+            : actors.admin;
   const surge = overview?.surge_multiplier ?? 1;
-  const needsAdmin = (
-    <Empty title="Sign in as an admin">This view shows every rider and order.</Empty>
-  );
 
   return (
     <div className="flex h-full flex-col-reverse md:flex-row">
       <nav
-        aria-label="Views"
+        aria-label="Pages"
         className="flex shrink-0 justify-around border-t border-white/10 bg-base md:w-52 md:flex-col md:justify-start md:gap-1 md:border-t-0 md:border-r md:p-3"
       >
-        <p className="hidden items-center gap-2 px-2 pt-1 pb-5 text-base font-semibold text-white md:flex">
+        <a
+          href="#order"
+          className="hidden items-center gap-2 px-2 pt-1 pb-5 text-base font-semibold text-white md:flex"
+        >
           <img src="/favicon.svg" alt="" className="size-6" />
           Tomato Live
-        </p>
-        {VIEWS.map(({ id, label, icon: Icon }) => (
-          <a
-            key={id}
-            href={`#${id}`}
-            aria-current={view === id ? "page" : undefined}
-            className={`flex flex-col items-center gap-1 rounded-lg px-3 py-2 text-xs transition-colors md:flex-row md:gap-2.5 md:text-sm ${
-              view === id ? "bg-white/10 text-white" : "text-zinc-400 hover:text-zinc-100"
-            }`}
-          >
-            <Icon size={17} aria-hidden />
-            {label}
-          </a>
-        ))}
+        </a>
+        {allowed
+          .filter((v) => v.role === view.role)
+          .map(({ id, label, icon: Icon }) => (
+            <a
+              key={id}
+              href={`#${id}`}
+              aria-current={view.id === id ? "page" : undefined}
+              className={`flex flex-1 flex-col items-center gap-1 rounded-lg px-3 py-2.5 text-xs transition-colors md:flex-none md:flex-row md:gap-2.5 md:text-sm ${
+                view.id === id ? "bg-white/10 text-white" : "text-zinc-400 hover:text-zinc-100"
+              }`}
+            >
+              <Icon size={18} aria-hidden />
+              {label}
+            </a>
+          ))}
       </nav>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-13 shrink-0 items-center gap-3 border-b border-white/10 px-4">
-          <h1 className="mr-auto font-medium text-white">
-            {VIEWS.find((v) => v.id === view)!.label}
-          </h1>
-          {surge > 1 && <Badge tone="busy">Surge {surge.toFixed(1)}x</Badge>}
-          {actors && (driving || online === 0) && overview && (
-            <Button className="py-1.5 text-xs" onClick={() => setDriving(!driving)}>
-              {driving ? "Send demo riders home" : `Bring ${DEMO_RIDERS} demo riders online`}
-            </Button>
-          )}
-          {admin && <StreamPill state={stream} />}
+        <header className="flex min-h-13 shrink-0 items-center gap-3 border-b border-white/10 px-3 py-2 md:px-4">
+          <h1 className="font-medium text-white max-md:sr-only">{view.label}</h1>
+          <div className="flex flex-1 items-center justify-end gap-3 max-md:justify-between">
+            {view.role === "ADMIN" && surge > 1 && <Badge tone="busy">Surge {surge.toFixed(1)}x</Badge>}
+            {demo && view.role === "ADMIN" && overview && (cruising || online === 0) && (
+              <Button className="py-1.5 text-xs max-md:hidden" onClick={() => setCruising(!cruising)}>
+                {cruising ? "Send demo riders home" : `Bring ${HELPERS} demo riders online`}
+              </Button>
+            )}
+            {view.role === "ADMIN" && (
+              <span className="max-md:hidden">
+                <StreamPill state={stream} />
+              </span>
+            )}
+            {demo ? (
+              <div
+                role="group"
+                aria-label="See the app as"
+                className="flex rounded-lg border border-white/10 bg-white/5 p-0.5 max-md:w-full"
+              >
+                {ROLES.map(([role, label]) => (
+                  <button
+                    key={role}
+                    type="button"
+                    aria-pressed={view.role === role}
+                    onClick={() => go(VIEWS.find((v) => v.role === role)!.id)}
+                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors max-md:flex-1 max-md:px-1 ${
+                      view.role === role ? "bg-tomato text-black" : "text-zinc-300 hover:text-white"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <>
+                <span className="text-zinc-300">{user!.name}</span>
+                <Button className="py-1.5 text-xs" onClick={() => setUser(null)}>
+                  <LogOut size={14} aria-hidden /> Sign out
+                </Button>
+              </>
+            )}
+          </div>
         </header>
         <main className="min-h-0 flex-1">
-          <Boundary key={view}>
-          {view === "tower" &&
-            (admin ? <Tower overview={overview} onOpenOrder={openOrder} /> : needsAdmin)}
-          {view === "track" && (
-            <Track
-              viewer={viewer}
-              admin={admin}
-              restaurants={overview?.restaurants ?? actors?.restaurants}
-              orderId={orderId}
-              onSelect={setOrderId}
-            />
-          )}
-          {view === "lab" &&
-            (actors ? (
-              <Lab
-                actors={actors}
-                overview={overview}
-                driving={driving}
-                onDrive={() => setDriving(true)}
-                onOpenOrder={openOrder}
+          <Boundary key={view.id}>
+            {view.id === "order" && (
+              <Order customer={me("CUSTOMER")} demo={demo} restaurants={restaurants} onPlaced={placed} />
+            )}
+            {view.id === "track" && (
+              <Track
+                viewer={me("CUSTOMER")}
+                admin={admin}
+                mine={demo ? mine : null}
+                restaurants={restaurants ?? []}
+                orderId={orderId}
+                onSelect={setOrderId}
               />
-            ) : (
-              <Empty title="The lab needs test accounts">
-                Start the API with EVAL_ENABLED=true. Never do that in production.
-              </Empty>
-            ))}
-          {view === "health" && (admin ? <Health overview={overview} /> : needsAdmin)}
+            )}
+            {view.id === "kitchen" && (
+              <Kitchen
+                owner={me("RESTAURANT")}
+                restaurants={restaurants}
+                helping={demo ? !cooking : null}
+                onHelp={(on) => setCooking(!on)}
+              />
+            )}
+            {view.id === "tower" && <Tower overview={overview} onOpenOrder={openOrder} />}
+            {view.id === "lab" &&
+              (actors ? (
+                <Lab
+                  actors={actors}
+                  overview={overview}
+                  driving={cruising}
+                  onDrive={() => setCruising(true)}
+                  onOpenOrder={openOrder}
+                />
+              ) : (
+                <Empty title="The lab needs test accounts">
+                  Start the API with EVAL_ENABLED=true. Never do that in production.
+                </Empty>
+              ))}
+            {view.id === "health" && <Health overview={overview} />}
           </Boundary>
+          {/* Stays mounted, so changing the page does not take you offline. */}
+          {allowed.some((v) => v.id === "rider") && (
+            <div className={view.id === "rider" ? "h-full" : "hidden"}>
+              <Boundary>
+                <Rider
+                  rider={me("RIDER")}
+                  demo={demo}
+                  restaurants={restaurants}
+                  online={riding}
+                  onOnline={setRiding}
+                />
+              </Boundary>
+            </div>
+          )}
         </main>
       </div>
     </div>

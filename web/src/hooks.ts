@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { API_URL, post } from "./api";
-import type { Actor, Restaurant } from "./types";
+import { API_URL } from "./api";
 
 export type StreamState = "CONNECTING" | "LIVE" | "RECONNECTING" | "ENDED";
 
@@ -83,34 +82,21 @@ export function usePoll(load: () => Promise<void>, ms: number, key: unknown): vo
   }, [ms, key]);
 }
 
-/** Drives a few riders around the kitchens from this tab, for when the simulator is off. */
-export function useDemoRiders(riders: Actor[], kitchens: Restaurant[], active: boolean): void {
+/** State that survives a reload. `storage` is per tab (session) or per browser (local). */
+export function useStored<T>(key: string, initial: T, storage: Storage = localStorage) {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      return JSON.parse(storage.getItem(key) ?? "null") ?? initial;
+    } catch {
+      return initial;
+    }
+  });
   useEffect(() => {
-    if (!active || kitchens.length === 0) return;
-    const spots = riders.map((rider, n) => {
-      const home = kitchens[0]!; // near the kitchen the lab orders from
-      const angle = (n / riders.length) * 2 * Math.PI;
-      const reach = 0.004 + 0.002 * (n % 4);
-      return {
-        rider,
-        lat: home.lat + Math.sin(angle) * reach,
-        lng: home.lng + Math.cos(angle) * reach,
-        turn: angle,
-      };
-    });
-    const ping = () => {
-      for (const spot of spots) {
-        spot.turn += (Math.random() - 0.5) * 0.8;
-        spot.lat += Math.sin(spot.turn) * 0.0002;
-        spot.lng += Math.cos(spot.turn) * 0.0002;
-        post(`/api/riders/${spot.rider.id}/location`, spot.rider.token, {
-          lat: spot.lat,
-          lng: spot.lng,
-        }).catch(() => {}); // a missed ping only makes the rider look stale for a moment
-      }
-    };
-    ping();
-    const timer = setInterval(ping, 3000);
-    return () => clearInterval(timer);
-  }, [active, riders, kitchens]);
+    try {
+      storage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Private windows may refuse; the app still works until the reload.
+    }
+  }, [key, value, storage]);
+  return [value, setValue] as const;
 }

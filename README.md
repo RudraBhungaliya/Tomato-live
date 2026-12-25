@@ -19,14 +19,32 @@ Open http://127.0.0.1:3000 for the dashboard, http://127.0.0.1:8000/docs for the
 published on loopback only, so nobody else on your network can reach the eval endpoints. Set
 `API_PORT` and `PUBLIC_API_URL` if 8000 is taken. The compose file uses development secrets.
 
-## A 90-second tour
+## Try it
 
-1. **Control tower.** Start the simulator and watch riders move while orders flow. Green riders are
-   free, amber ones are on delivery, and a purple ring means two orders on one trip.
-2. **Dispatch lab.** Fire the 20-rider race: one 200, nineteen 409. Then create a test order and let
-   its offer run out, or press "Simulate late accept", and the next three riders are asked.
-3. **Live tracking.** Pick an order to follow its rider and ETA. Ask "Why is it late?" and open
-   the tool calls to see the data behind the answer.
+Pick who you are at the top right:
+
+| | What you can do |
+|---|---|
+| **Customer** | Choose a restaurant, fill the basket, tap the map for the address, and follow the order |
+| **Restaurant** | Accept orders and mark them ready |
+| **Rider** | Go online, take an offer within 30 seconds, collect and deliver |
+| **Operations** | Watch the whole city, test dispatch, check system health |
+
+Order something and a demo helper plays the kitchen and the rider, so the food arrives in about 35
+seconds. Take over the kitchen, or go online as the rider, to press those buttons yourself.
+
+![Ordering: the menu and the basket](docs/order.png)
+
+## A 90-second tour for judges
+
+1. **[Control tower](http://127.0.0.1:3000/#tower).** Start the simulator and watch riders move while
+   orders flow. Green riders are free, amber ones are on delivery, and a purple ring means two
+   orders on one trip.
+2. **[Dispatch lab](http://127.0.0.1:3000/#lab).** Fire the 20-rider race: one 200, nineteen 409. Then
+   create a test order and let its offer run out, or press "Simulate late accept", and the next
+   three riders are asked.
+3. **[Live tracking](http://127.0.0.1:3000/#track).** Pick an order to follow its rider and arrival
+   time. Ask "Why is it late?" and open the tool calls to see the data behind the answer.
 
 Without the simulator, "Bring 9 demo riders online" moves riders from the browser tab.
 
@@ -189,7 +207,8 @@ facts, and the rules take over if it fails. No names or addresses are sent. The 
 
 `web/` is React, TypeScript, Tailwind and Leaflet, served by an unprivileged nginx. The API address is
 fixed at build time (`PUBLIC_API_URL` in compose). With `EVAL_ENABLED=true` it signs itself in with
-the test accounts; otherwise it asks for a login, and the lab is unavailable.
+the test accounts. Otherwise people sign in or create an account and see only the pages for their
+role. No payment provider is connected, so those orders wait until one calls the webhook.
 
 ```bash
 cd web && npm ci && npm run dev    # http://localhost:3000, against the API on port 8000

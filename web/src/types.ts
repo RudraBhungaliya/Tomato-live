@@ -10,6 +10,7 @@ export type OrderStatus =
 export interface Restaurant {
   id: string;
   name: string;
+  is_open?: boolean; // missing on map pins
   lat: number;
   lng: number;
 }
@@ -18,7 +19,10 @@ export interface MenuItem {
   id: string;
   name: string;
   price: number;
+  available: boolean;
 }
+
+export type Kitchen = Restaurant & { menu: MenuItem[] };
 
 export interface Actor {
   id: string;
@@ -32,7 +36,7 @@ export interface Actors {
   restaurant: Actor;
   admin: Actor;
   riders: Actor[];
-  restaurants: (Restaurant & { menu: MenuItem[] })[];
+  restaurants: Kitchen[];
 }
 
 export interface Order {
@@ -70,6 +74,13 @@ export interface RiderPin {
   capacity: number;
   lat: number | null;
   lng: number | null;
+}
+
+export interface RiderInfo {
+  id: string;
+  online: boolean;
+  active_orders: number;
+  capacity: number;
 }
 
 export type OrderPin = Omit<Order, "items" | "currency" | "surge_multiplier">;
@@ -116,6 +127,8 @@ export interface Offer {
   expires_at: string;
   is_batched: boolean;
   restaurant: Restaurant;
+  order_total: number;
+  delivery_address: string;
 }
 
 export interface Location {

@@ -1,11 +1,21 @@
-import { Bike, Check, ChevronRight, X } from "lucide-react";
+import { Bike, Check, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, api, message } from "../api";
+import { ApiError, api, message, post } from "../api";
 import { CityMap, FitTo, PlaceMarker, type Point, RiderMarker, Route } from "../components/CityMap";
 import { Support } from "../components/Support";
-import { Badge, Empty, Notice, StreamPill, type Tone } from "../components/ui";
+import { Badge, Button, Empty, Notice, StreamPill, type Tone } from "../components/ui";
 import { useNow, usePoll, useStream } from "../hooks";
-import { STEPS, clock, duration, money, shortId, stepIndex } from "../lib";
+import {
+  STEPS,
+  clock,
+  duration,
+  headline,
+  isOver,
+  money,
+  shortId,
+  statusLabel,
+  stepIndex,
+} from "../lib";
 import type { Actor, Location, Order, OrderEvent, OrderStatus, Restaurant } from "../types";
 
 const TONE: Record<OrderStatus, Tone> = {
@@ -17,7 +27,6 @@ const TONE: Record<OrderStatus, Tone> = {
   DELIVERED: "live",
   CANCELLED: "tomato",
 };
-const isOver = (status: OrderStatus) => status === "DELIVERED" || status === "CANCELLED";
 
 function Stepper({ order, events }: { order: Order; events: OrderEvent[] }) {
   const current = stepIndex(order.status, events);
@@ -52,21 +61,56 @@ function Stepper({ order, events }: { order: Order; events: OrderEvent[] }) {
   );
 }
 
+function Cancel({ order, token, onDone }: { order: Order; token: string; onDone: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState("");
+  if (order.status !== "PLACED" && order.status !== "ACCEPTED") return null;
+  const cancel = async () => {
+    try {
+      await post(`/api/orders/${order.id}/cancel`, token, { reason: "Cancelled by the customer" });
+      onDone();
+    } catch (e) {
+      setError(message(e)); // the kitchen may have moved on in the meantime
+    }
+    setAsking(false);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {asking ? (
+        <>
+          <span>Cancel this order?</span>
+          <Button className="py-1.5 text-xs" onClick={cancel}>
+            Yes, cancel it
+          </Button>
+          <Button className="py-1.5 text-xs" onClick={() => setAsking(false)}>
+            Keep it
+          </Button>
+        </>
+      ) : (
+        <Button className="py-1.5 text-xs" onClick={() => setAsking(true)}>
+          Cancel order
+        </Button>
+      )}
+      {error && <span className="text-tomato">{error}</span>}
+    </div>
+  );
+}
+
 function EtaCard({ order, ping }: { order: Order; ping: { at: number; data: Location } | null }) {
   const now = useNow(1000);
   let value = "–";
-  let note = "Starts when a rider accepts the order";
+  let note = "Shown once a rider has your order";
   if (order.status === "DELIVERED") [value, note] = ["Done", "Delivered"];
   else if (order.status === "CANCELLED") note = "This order was cancelled";
   else if (order.rider_id && !ping) note = "Waiting for the rider's position";
   else if (order.rider_id && ping && ping.data.eta_seconds !== null) {
     value = duration(ping.data.eta_seconds - (now - ping.at) / 1000);
-    note = order.status === "PICKED_UP" ? "To the customer" : "Via the restaurant to the customer";
+    note = order.status === "PICKED_UP" ? "Coming straight to you" : "Includes the stop at the restaurant";
   } else if (order.rider_id) note = "No drop-off coordinates on this order";
   const fact = "flex justify-between gap-6 text-zinc-400";
   return (
     <div className="card pointer-events-auto w-60 p-4">
-      <p className="text-[11px] font-medium tracking-wide text-zinc-400">ETA</p>
+      <p className="text-[11px] font-medium tracking-wide text-zinc-400">ARRIVING IN</p>
       <p className="num text-4xl font-semibold text-white">{value}</p>
       <p className="text-xs text-zinc-400">{note}</p>
       {ping && !isOver(order.status) && ping.data.distance_km !== null && (
@@ -121,17 +165,24 @@ function Tracked(props: { orderId: string; token: string; restaurants: Restauran
   return (
     <div className="flex h-full min-w-0 flex-col">
       <div className="space-y-4 border-b border-white/10 p-4">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h2 className="text-base font-medium text-white">
-            {kitchen?.name ?? "Order"} <span className="num text-zinc-400">{shortId(order.id)}</span>
-          </h2>
-          <Badge tone={TONE[order.status]}>{order.status}</Badge>
-          {order.is_batched && <Badge tone="batch">Batched</Badge>}
-          {order.payment_status !== "PAID" && <Badge>Payment {order.payment_status}</Badge>}
-          <span className="num ml-auto text-zinc-300">{money(order.total)}</span>
-          <StreamPill state={state} />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold text-white" aria-live="polite">
+              {headline(order)}
+            </h2>
+            <p className="mt-1 text-zinc-400">
+              {kitchen?.name ?? "Order"}, <span className="num">#{shortId(order.id)}</span>,{" "}
+              {order.items.map((i) => `${i.quantity} x ${i.name}`).join(", ")},{" "}
+              <span className="num">{money(order.total)}</span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {order.is_batched && <Badge tone="batch">Shared trip</Badge>}
+            <StreamPill state={state} />
+          </div>
         </div>
         <Stepper order={order} events={events} />
+        <Cancel order={order} token={token} onDone={refresh} />
       </div>
       <div className="relative min-h-72 flex-1">
         <CityMap zoom={14}>
@@ -147,86 +198,117 @@ function Tracked(props: { orderId: string; token: string; restaurants: Restauran
   );
 }
 
+function OrderList(props: {
+  title: string;
+  orders: Order[];
+  restaurants: Restaurant[];
+  selected: string | null;
+  onSelect: (id: string) => void;
+}) {
+  if (props.orders.length === 0) return null;
+  return (
+    <>
+      <h2 className="px-4 pt-4 pb-2 text-xs text-zinc-400">{props.title}</h2>
+      <ul>
+        {props.orders.map((order) => (
+          <li key={order.id}>
+            <button
+              type="button"
+              aria-current={order.id === props.selected}
+              onClick={() => props.onSelect(order.id)}
+              className={`flex w-full items-center gap-2 px-4 py-2.5 text-left transition-colors ${order.id === props.selected ? "bg-white/10" : "hover:bg-white/5"}`}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-zinc-100">
+                  {props.restaurants.find((r) => r.id === order.restaurant_id)?.name ?? "Order"}
+                </span>
+                <span className="num block text-xs text-zinc-400">
+                  #{shortId(order.id)} {money(order.total)}
+                </span>
+              </span>
+              {order.rider_id && !isOver(order.status) && (
+                <Bike size={14} className="text-busy" aria-label="Has a rider" />
+              )}
+              <Badge tone={TONE[order.status]}>{statusLabel(order.status)}</Badge>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 export function Track(props: {
   viewer: Actor;
   admin?: Actor;
-  restaurants?: Restaurant[];
+  /** In the demo everyone shares one customer account; these ids were ordered in this browser. */
+  mine: string[] | null;
+  restaurants: Restaurant[];
   orderId: string | null;
   onSelect: (id: string) => void;
 }) {
-  const { viewer, orderId, onSelect } = props;
+  const { viewer, orderId, onSelect, restaurants, mine } = props;
   const [orders, setOrders] = useState<Order[] | null>(null);
-  const [places, setPlaces] = useState<Restaurant[]>([]);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!props.restaurants) api<Restaurant[]>("/api/restaurants").then(setPlaces, () => {});
-  }, [props.restaurants]);
-  const restaurants = props.restaurants ?? places;
 
   usePoll(
     async () => {
       try {
         const list = await api<Order[]>("/api/orders?limit=60", { token: viewer.token });
         // Orders under way first; each group stays newest first.
-        setOrders([...list.filter((o) => !isOver(o.status)), ...list.filter((o) => isOver(o.status))]);
+        setOrders([
+          ...list.filter((o) => !isOver(o.status)),
+          ...list.filter((o) => isOver(o.status)),
+        ]);
         setError("");
       } catch (e) {
         setError(message(e));
       }
     },
-    4000,
+    3000,
     viewer.token,
   );
 
-  const first = orders?.find((o) => o.rider_id && !isOver(o.status)) ?? orders?.[0];
+  const yours = orders?.filter((o) => !mine || mine.includes(o.id)) ?? [];
+  const others = orders?.filter((o) => mine && !mine.includes(o.id)) ?? [];
+  const first = yours[0] ?? others.find((o) => o.rider_id && !isOver(o.status)) ?? others[0];
   useEffect(() => {
     if (!orderId && first) onSelect(first.id);
   }, [orderId, first, onSelect]);
 
   // An order opened from the control tower may belong to someone else.
-  const own = !orderId || !orders || orders.some((o) => o.id === orderId);
+  const own = !orderId || !orders || mine?.includes(orderId) || orders.some((o) => o.id === orderId);
   const token = own ? viewer.token : (props.admin ?? viewer).token;
+  const list = { restaurants, selected: orderId, onSelect };
 
   return (
     <div className="flex h-full flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-      <section aria-label="Orders" className="flex max-h-44 shrink-0 flex-col border-white/10 max-lg:border-b lg:max-h-none lg:w-60 lg:border-r">
-        <h2 className="px-4 py-3 text-xs text-zinc-400">Orders of {viewer.name.replace(/^Eval /, "")}</h2>
-        {error && <div className="px-3 pb-3"><Notice tone="tomato">{error}</Notice></div>}
-        <ul className="flex-1 overflow-y-auto">
-          {orders?.map((order) => (
-            <li key={order.id}>
-              <button
-                type="button"
-                aria-current={order.id === orderId}
-                onClick={() => onSelect(order.id)}
-                className={`flex w-full items-center gap-2 px-4 py-2.5 text-left transition-colors ${order.id === orderId ? "bg-white/10" : "hover:bg-white/5"}`}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="num block text-zinc-100">{shortId(order.id)}</span>
-                  <span className="block truncate text-xs text-zinc-400">
-                    {restaurants.find((r) => r.id === order.restaurant_id)?.name}
-                  </span>
-                </span>
-                {order.rider_id && !isOver(order.status) && <Bike size={14} className="text-busy" aria-label="Has a rider" />}
-                <Badge tone={TONE[order.status]}>{order.status}</Badge>
-              </button>
-            </li>
-          ))}
-        </ul>
+      <section
+        aria-label="Orders"
+        className="max-h-44 shrink-0 overflow-y-auto border-white/10 max-lg:border-b lg:max-h-none lg:w-64 lg:border-r"
+      >
+        {error && (
+          <div className="p-3">
+            <Notice tone="tomato">{error}</Notice>
+          </div>
+        )}
+        <OrderList title="Your orders" orders={yours} {...list} />
+        <OrderList title="Other live orders in this demo" orders={others} {...list} />
       </section>
       <section className="min-h-[36rem] min-w-0 flex-1 lg:min-h-0">
         {orderId ? (
           <Tracked key={orderId} orderId={orderId} token={token} restaurants={restaurants} />
         ) : orders ? (
           <Empty title="No orders yet">
-            Run the simulator, or create an order in the{" "}
-            <a href="#lab" className="inline-flex items-center text-zinc-100 underline">
-              dispatch lab <ChevronRight size={14} aria-hidden />
+            <a
+              href="#order"
+              className="mt-2 inline-block rounded-lg bg-tomato px-4 py-2.5 font-medium text-black"
+            >
+              Order food
             </a>
           </Empty>
         ) : (
-          !error && <Empty title="Loading orders" />
+          !error && <Empty title="Loading your orders" />
         )}
       </section>
       {orderId && <Support key={`s${orderId}`} orderId={orderId} token={token} />}

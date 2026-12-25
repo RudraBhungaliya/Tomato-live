@@ -40,7 +40,8 @@
     @apply bg-base font-sans text-sm text-zinc-200 antialiased;
     color-scheme: dark;
   }
-  button:not(:disabled) {
+  button:not(:disabled),
+  summary {
     cursor: pointer;
   }
   :focus-visible {

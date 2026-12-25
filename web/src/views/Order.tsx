@@ -1,0 +1,378 @@
+import {
+  ArrowLeft,
+  Coffee,
+  Croissant,
+  CupSoda,
+  IceCreamCone,
+  LocateFixed,
+  type LucideIcon,
+  Minus,
+  Pizza,
+  Plus,
+  ShoppingBag,
+  Soup,
+  Store,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api, message, post } from "../api";
+import { CityMap, FitTo, PickPoint, PlaceMarker, type Point, Route } from "../components/CityMap";
+import { Button, Empty, Notice } from "../components/ui";
+import { useStored } from "../hooks";
+import { distanceKm, money } from "../lib";
+import type { Actor, Kitchen, MenuItem, Order as OrderType, Restaurant } from "../types";
+
+const MAX_KM = 8;
+
+const DISH_ICONS: [RegExp, LucideIcon][] = [
+  [/pizza/i, Pizza],
+  [/coffee/i, Coffee],
+  [/lassi|cola/i, CupSoda],
+  [/naan|bread/i, Croissant],
+  [/jamun/i, IceCreamCone],
+];
+const dishIcon = (name: string) => DISH_ICONS.find(([word]) => word.test(name))?.[1] ?? Soup;
+
+interface Address {
+  text: string;
+  spot: { lat: number; lng: number } | null;
+}
+
+function Stepper(props: { name: string; count: number; onChange: (count: number) => void }) {
+  const { name, count, onChange } = props;
+  if (count === 0)
+    return (
+      <Button onClick={() => onChange(1)} aria-label={`Add ${name}`}>
+        Add
+      </Button>
+    );
+  const button = "grid size-9 place-items-center rounded-lg text-black hover:bg-black/10";
+  return (
+    <div className="flex items-center rounded-lg bg-tomato text-black" role="group" aria-label={name}>
+      <button type="button" className={button} aria-label="One less" onClick={() => onChange(count - 1)}>
+        <Minus size={15} />
+      </button>
+      <span className="num w-5 text-center font-semibold" aria-live="polite">
+        {count}
+      </span>
+      <button
+        type="button"
+        className={button}
+        aria-label="One more"
+        disabled={count >= 50}
+        onClick={() => onChange(count + 1)}
+      >
+        <Plus size={15} />
+      </button>
+    </div>
+  );
+}
+
+function AddressPicker(props: {
+  kitchen: Restaurant;
+  demo: boolean;
+  address: Address;
+  onChange: (address: Address) => void;
+}) {
+  const { kitchen, address, onChange } = props;
+  const [problem, setProblem] = useState("");
+  const [finding, setFinding] = useState(false);
+  const home: Point | null = address.spot && [address.spot.lat, address.spot.lng];
+  const from: Point = [kitchen.lat, kitchen.lng];
+
+  const locate = () => {
+    if (!navigator.geolocation) return setProblem("This browser cannot share your location.");
+    setFinding(true);
+    setProblem("");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setFinding(false);
+        onChange({
+          text: address.text || "My location",
+          spot: { lat: coords.latitude, lng: coords.longitude },
+        });
+      },
+      () => {
+        setFinding(false);
+        setProblem("We could not get your location. Tap the map instead.");
+      },
+      { timeout: 10_000 },
+    );
+  };
+
+  return (
+    <div className="space-y-2">
+      <label className="block space-y-1">
+        <span className="font-medium text-white">Delivery address</span>
+        <input
+          value={address.text}
+          onChange={(e) =>
+            onChange({
+              text: e.target.value,
+              // Only the demo may guess; a real rider would go to the wrong place.
+              spot:
+                address.spot ??
+                (props.demo ? { lat: kitchen.lat + 0.008, lng: kitchen.lng + 0.007 } : null),
+            })
+          }
+          maxLength={200}
+          autoComplete="street-address"
+          placeholder="Flat, building, street"
+          className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 placeholder:text-zinc-400"
+        />
+      </label>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-zinc-400">Tap the map to set where the rider should come.</p>
+        <Button className="shrink-0 px-2.5 py-1.5 text-xs" disabled={finding} onClick={locate}>
+          <LocateFixed size={14} aria-hidden /> {finding ? "Locating" : "Use my location"}
+        </Button>
+      </div>
+      <div className="h-44 overflow-hidden rounded-lg border border-white/10">
+        <CityMap zoom={14}>
+          <FitTo points={home ? [from, home] : [from]} focus={`${kitchen.id}${home !== null}`} />
+          <PickPoint onPick={(lat, lng) => onChange({ text: address.text, spot: { lat, lng } })} />
+          {home && <Route points={[from, home]} color="#ff4d4d" faint />}
+          <PlaceMarker at={from} kind="kitchen" label={kitchen.name} />
+          {home && <PlaceMarker at={home} kind="home" label="Deliver here" />}
+        </CityMap>
+      </div>
+      {problem && <Notice tone="busy">{problem}</Notice>}
+    </div>
+  );
+}
+
+function Checkout(props: {
+  kitchen: Kitchen;
+  cart: Record<string, number>;
+  customer: Actor;
+  demo: boolean;
+  onPlaced: (order: OrderType) => void;
+}) {
+  const { kitchen, cart, customer, demo } = props;
+  const [address, setAddress] = useStored<Address>("tomato.address", { text: "", spot: null });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const lines = kitchen.menu.filter((item) => cart[item.id]);
+  const total = lines.reduce((sum, item) => sum + item.price * cart[item.id]!, 0);
+  const km = address.spot ? distanceKm(address.spot, kitchen) : 0;
+  const far = km > MAX_KM;
+  const missing = !address.text.trim()
+    ? "Enter your address"
+    : !address.spot
+      ? "Set the spot on the map"
+      : null;
+
+  // One key per basket: pressing the button again after a lost answer cannot order twice.
+  const basket = JSON.stringify([kitchen.id, cart, address]);
+  const attempt = useRef({ basket: "", key: "" });
+
+  const place = async () => {
+    if (!address.spot) return;
+    if (attempt.current.basket !== basket)
+      attempt.current = { basket, key: crypto.randomUUID() };
+    setBusy(true);
+    setError("");
+    try {
+      const order = await api<OrderType>("/api/orders", {
+        token: customer.token,
+        idempotencyKey: attempt.current.key,
+        body: {
+          restaurant_id: kitchen.id,
+          items: lines.map((item) => ({ menu_item_id: item.id, quantity: cart[item.id] })),
+          delivery_address: address.text.trim(),
+          delivery_lat: address.spot.lat,
+          delivery_lng: address.spot.lng,
+        },
+      });
+      if (demo) await post(`/api/eval/orders/${order.id}/pay`);
+      props.onPlaced(order);
+    } catch (e) {
+      setError(message(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-label="Your basket" className="card space-y-4 p-4">
+      <h2 className="flex items-center gap-2 text-base font-medium text-white">
+        <ShoppingBag size={17} aria-hidden /> Your basket
+      </h2>
+      {lines.length === 0 ? (
+        <p className="text-zinc-400">Add a dish to get started.</p>
+      ) : (
+        <>
+          <ul className="space-y-1.5">
+            {lines.map((item) => (
+              <li key={item.id} className="flex justify-between gap-3">
+                <span>
+                  <span className="num text-zinc-400">{cart[item.id]} x</span> {item.name}
+                </span>
+                <span className="num">{money(item.price * cart[item.id]!)}</span>
+              </li>
+            ))}
+          </ul>
+          <AddressPicker kitchen={kitchen} demo={demo} address={address} onChange={setAddress} />
+          <div className="flex justify-between border-t border-white/10 pt-3 text-base font-medium text-white">
+            <span>Total</span>
+            <span className="num">{money(total)}</span>
+          </div>
+          {far && (
+            <Notice tone="busy">
+              That is {Math.round(km)} km from {kitchen.name}. Tap a spot
+              within {MAX_KM} km.
+            </Notice>
+          )}
+          {error && <Notice tone="tomato">{error}. Your basket is still here.</Notice>}
+          <Button
+            primary
+            className="w-full py-3 text-base"
+            disabled={busy || missing !== null || far}
+            onClick={place}
+          >
+            {busy ? "Placing your order" : missing ? missing : `Place order, ${money(total)}`}
+          </Button>
+          <p className="text-center text-xs text-zinc-400">
+            {demo
+              ? "Demo: the payment is simulated and nothing is charged."
+              : "The restaurant starts once your payment is confirmed."}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function MenuRow({ item, count, onChange }: { item: MenuItem; count: number; onChange: (n: number) => void }) {
+  const Icon = dishIcon(item.name);
+  return (
+    <li className="card flex items-center gap-4 p-3">
+      <span className="grid size-14 shrink-0 place-items-center rounded-lg bg-tomato/10 text-tomato">
+        <Icon size={26} strokeWidth={1.6} aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-medium text-white">{item.name}</p>
+        <p className="num text-zinc-300">{money(item.price)}</p>
+      </div>
+      {item.available ? (
+        <Stepper name={item.name} count={count} onChange={onChange} />
+      ) : (
+        <span className="text-zinc-400">Sold out</span>
+      )}
+    </li>
+  );
+}
+
+export function Order(props: {
+  customer: Actor;
+  demo: boolean;
+  restaurants: Restaurant[] | null;
+  onPlaced: (order: OrderType) => void;
+}) {
+  const [kitchen, setKitchen] = useState<Kitchen | null>(null);
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [error, setError] = useState("");
+  const top = useRef<HTMLDivElement>(null);
+  const basket = useRef<HTMLDivElement>(null);
+
+  const open = async (id: string) => {
+    setError("");
+    try {
+      setKitchen(await api<Kitchen>(`/api/restaurants/${id}`));
+      setCart({});
+    } catch (e) {
+      setError(message(e));
+    }
+  };
+  useEffect(() => {
+    void top.current?.scrollTo(0, 0);
+  }, [kitchen]);
+
+  // The shortcut to the basket is only useful while the basket is off screen.
+  const [basketSeen, setBasketSeen] = useState(false);
+  useEffect(() => {
+    if (!basket.current) return;
+    const observer = new IntersectionObserver(([entry]) => setBasketSeen(entry!.isIntersecting));
+    observer.observe(basket.current);
+    return () => observer.disconnect();
+  }, [kitchen]);
+
+  if (!props.restaurants) return <Empty title="Loading restaurants" />;
+  const count = Object.values(cart).reduce((a, b) => a + b, 0);
+
+  return (
+    <div ref={top} className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-5xl p-4 pb-24 md:p-8">
+        {!kitchen ? (
+          <>
+            <h2 className="text-2xl font-semibold text-white">What would you like to eat?</h2>
+            <p className="mt-1 mb-6 text-zinc-400">Choose a restaurant to see its menu.</p>
+            {error && <Notice tone="tomato">{error}</Notice>}
+            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {props.restaurants.map((r) => (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    disabled={r.is_open === false}
+                    onClick={() => open(r.id)}
+                    className="card flex w-full items-center gap-4 p-4 text-left transition-colors hover:border-tomato/50 hover:bg-white/5 disabled:opacity-50"
+                  >
+                    <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-tomato/10 text-tomato">
+                      <Store size={22} aria-hidden />
+                    </span>
+                    <span>
+                      <span className="block font-medium text-white">{r.name}</span>
+                      {r.is_open === false ? (
+                        <span className="text-zinc-400">Closed</span>
+                      ) : (
+                        <span className="text-live">Open now</span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {props.restaurants.length === 0 && (
+              <Empty title="No restaurants yet">An admin can add the first one.</Empty>
+            )}
+          </>
+        ) : (
+          <>
+            <Button className="mb-4" onClick={() => setKitchen(null)}>
+              <ArrowLeft size={16} aria-hidden /> All restaurants
+            </Button>
+            <h2 className="mb-4 text-2xl font-semibold text-white">{kitchen.name}</h2>
+            <div className="grid items-start gap-6 lg:grid-cols-[1fr_22rem]">
+              <ul className="space-y-2">
+                {kitchen.menu.map((item) => (
+                  <MenuRow
+                    key={item.id}
+                    item={item}
+                    count={cart[item.id] ?? 0}
+                    onChange={(n) => setCart((c) => ({ ...c, [item.id]: n }))}
+                  />
+                ))}
+              </ul>
+              <div ref={basket} className="lg:sticky lg:top-4">
+                <Checkout
+                  kitchen={kitchen}
+                  cart={cart}
+                  customer={props.customer}
+                  demo={props.demo}
+                  onPlaced={props.onPlaced}
+                />
+              </div>
+            </div>
+            {count > 0 && !basketSeen && (
+              <Button
+                primary
+                className="fixed inset-x-4 bottom-20 z-20 py-3 text-base shadow-lg md:hidden"
+                onClick={() => basket.current?.scrollIntoView({ behavior: "smooth" })}
+              >
+                <ShoppingBag size={16} aria-hidden /> View basket ({count})
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
