@@ -109,7 +109,8 @@ class Simulation:
                     if not line.startswith("data: ["):
                         continue
                     for offer in json.loads(line[6:]):
-                        if offer["id"] in seen:
+                        # Leave orders created elsewhere, such as in the dispatch lab, alone.
+                        if offer["id"] in seen or offer["order_id"] not in self.ready_at:
                             continue
                         seen.add(offer["id"])
                         self.first_offer.setdefault(offer["order_id"], time.perf_counter())
