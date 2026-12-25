@@ -17,11 +17,13 @@ import random
 import sys
 import time
 from collections import Counter
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
 from app.security import sign_webhook
 
+LEFTOVER_AGE = timedelta(minutes=10)
 PACES = {
     # orders per second, seconds between pings, seconds for a full trip
     "fast": (10, 2, 1),
@@ -168,8 +170,42 @@ class Simulation:
         self.ready_at[order["id"]] = time.perf_counter()
         await self.call("POST", path, restaurant, json={"status": "READY"})
 
+    async def finish_leftovers(self) -> None:
+        """An interrupted run leaves riders full and orders unassigned; clear both first."""
+
+        async def orders(actor: dict, status: str) -> list[dict]:
+            path = f"/api/orders?limit=100&status={status}"
+            return (await self.call("GET", path, actor)).json()
+
+        async def deliver(rider: dict) -> int:
+            waiting = await orders(rider, "READY")
+            carried = await orders(rider, "PICKED_UP")
+            for order in waiting:
+                path = f"/api/orders/{order['id']}/status"
+                await self.call("POST", path, rider, json={"status": "PICKED_UP"})
+            for order in waiting + carried:
+                path = f"/api/orders/{order['id']}/status"
+                await self.call("POST", path, rider, json={"status": "DELIVERED"})
+            return len(waiting + carried)
+
+        delivered = sum(await asyncio.gather(*(deliver(r) for r in self.actors["riders"])))
+        old = datetime.now(UTC) - LEFTOVER_AGE  # newer ones may belong to someone at the dashboard
+        abandoned = [
+            order
+            for order in await orders(self.actors["admin"], "READY")
+            if order["rider_id"] is None and datetime.fromisoformat(order["ready_at"]) < old
+        ]
+        for order in abandoned:
+            body = {"reason": "Left over from an earlier run"}
+            await self.call(
+                "POST", f"/api/orders/{order['id']}/cancel", self.actors["admin"], json=body
+            )
+        if delivered or abandoned:
+            print(f"Earlier runs: finished {delivered} deliveries, cancelled {len(abandoned)}")
+
     async def run(self, seconds: float) -> None:
         riders = self.actors["riders"]
+        await self.finish_leftovers()
         forever = [asyncio.create_task(self.move(r)) for r in riders]
         forever += [asyncio.create_task(self.listen(r)) for r in riders]
         await asyncio.sleep(2)  # everyone has a position and a stream
