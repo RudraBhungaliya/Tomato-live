@@ -1,0 +1,144 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --color-base: #09090b;
+  --color-panel: #111114;
+  --color-tomato: #ff4d4d;
+  --color-live: #10b981;
+  --color-busy: #f59e0b;
+  --color-batch: #a78bfa;
+  --animate-enter: enter 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-beat: beat 1.8s ease-out infinite;
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+  }
+  @keyframes beat {
+    from {
+      box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent);
+    }
+    to {
+      box-shadow: 0 0 0 8px transparent;
+    }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-base font-sans text-sm text-zinc-200 antialiased;
+    color-scheme: dark;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-tomato);
+    outline-offset: 2px;
+  }
+}
+
+@utility card {
+  @apply rounded-xl border border-white/10 bg-panel/85 backdrop-blur-md;
+}
+@utility num {
+  @apply font-mono tabular-nums;
+}
+
+/* Map */
+.leaflet-container {
+  height: 100%;
+  width: 100%;
+  background: #0b0b0e;
+  font-family: var(--font-sans);
+}
+.leaflet-control-attribution.leaflet-control-attribution {
+  background: rgb(9 9 11 / 0.7);
+  color: #71717a;
+}
+.leaflet-control-attribution.leaflet-control-attribution a {
+  color: #a1a1aa;
+}
+.leaflet-bar.leaflet-bar a {
+  background: #18181b;
+  border-color: rgb(255 255 255 / 0.1);
+  color: #d4d4d8;
+}
+.leaflet-tooltip.leaflet-tooltip {
+  background: #18181b;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  color: #e4e4e7;
+  box-shadow: none;
+}
+.leaflet-tooltip.leaflet-tooltip::before {
+  display: none;
+}
+
+/* OpenStreetMap only serves a light style; hosted dark ones need an API key. */
+.dark-tiles {
+  filter: invert(1) hue-rotate(180deg) grayscale(0.75) brightness(0.75) contrast(0.95);
+}
+
+/* Riders glide between pings; not while the map itself is zooming. */
+.pin-rider {
+  transition: transform 2s linear;
+}
+.leaflet-zoom-anim .pin-rider {
+  transition: none;
+}
+.pin-rider > i {
+  display: block;
+  height: 100%;
+  border-radius: 9999px;
+  border: 2px solid #09090b;
+  background: var(--pin);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--pin) 70%, transparent);
+}
+.pin-rider.is-batched > i {
+  outline: 2px solid var(--color-batch);
+  outline-offset: 1px;
+}
+.pin-kitchen > i,
+.pin-home > i {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border-radius: 6px;
+  background: #fafafa;
+  color: #09090b;
+}
+.pin-home > i {
+  border-radius: 9999px;
+  background: var(--color-tomato);
+  color: #fff;
+}
+.route {
+  stroke-dasharray: 6 8;
+  animation: route 1.2s linear infinite;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+@keyframes route {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
