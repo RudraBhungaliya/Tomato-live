@@ -39,6 +39,25 @@ docker compose run --rm simulator python scripts/check_contract.py
 
 Set `API_PORT` and `VITE_API_URL` if port `8000` is already in use. The compose file uses development-only secrets.
 
+### Quick API Test
+
+Checks health, creates test accounts and places an order. Needs `jq`.
+
+```bash
+API=http://127.0.0.1:8000
+curl -fsS $API/health/ready | jq .
+
+ACTORS=$(curl -fsS -X POST $API/api/eval/actors)
+TOKEN=$(jq -r '.customers[0].token' <<<"$ACTORS")
+BODY=$(jq '{restaurant_id: .restaurants[0].id, delivery_address: "12 MG Road",
+            items: [{menu_item_id: .restaurants[0].menu[0].id, quantity: 2}]}' <<<"$ACTORS")
+
+curl -fsS -X POST $API/api/orders -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d "$BODY" | jq '{id, status, payment_status, total}'
+```
+
+The order is `PLACED` with payment `PENDING`. `POST /api/eval/orders/:id/pay` plays the payment provider, after which the restaurant can accept it.
+
 ### Checklist After Startup
 
 ```bash
