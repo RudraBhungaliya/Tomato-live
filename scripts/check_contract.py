@@ -115,6 +115,12 @@ class Contract:
         body = response.json()
         counts = {kind: len(body.get(kind, [])) for kind in asked}
         check("actors: returns as many of each kind as asked", counts == asked, counts)
+        again = (await self.http.post("/api/eval/actors", json=request)).json()
+        reused = {r["id"] for r in body["riders"]} & {r["id"] for r in again["riders"]}
+        check("actors: every call makes new accounts", not reused, reused)
+        invalid = await self.http.post("/api/eval/actors", json={"riders": "many"})
+        ok = is_error(invalid, 422, "VALIDATION_ERROR")
+        check("errors: invalid input is 422 in the error format", ok, invalid.text)
         fields = {
             "riders": {"id": str, "token": str, "capacity": int},
             "restaurants": {"id": str, "token": str},
@@ -278,7 +284,7 @@ class Contract:
         await self.post(f"/api/orders/{mine['id']}/cancel", self.other_customer)
 
     async def run(self) -> None:
-        for path in ("/docs", "/health/live", "/health/ready", "/metrics"):
+        for path in ("/", "/docs", "/health/live", "/health/ready", "/metrics"):
             response = await self.http.get(path)
             check(f"{path} is 200", response.status_code == 200, response.status_code)
         await self.actors()

@@ -1,4 +1,4 @@
-export const API_URL: string = import.meta.env.VITE_API_URL || "http://localhost:8000";
+export const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 export class ApiError extends Error {
   constructor(
@@ -9,6 +9,19 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+}
+
+type ErrorBody = {
+  code: string;
+  message: string;
+  details?: { fields?: { field: string; message: string }[] };
+};
+
+/** Validation errors name the fields; "Request validation failed" alone helps nobody. */
+function describeError(error?: ErrorBody): string | undefined {
+  const fields = error?.details?.fields;
+  if (!fields?.length) return error?.message;
+  return fields.map((f) => `${f.field.replace(/^body\./, "")}: ${f.message}`).join(". ");
 }
 
 export async function api<T>(
@@ -28,7 +41,7 @@ export async function api<T>(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
-    throw new ApiError(0, "UNREACHABLE", `Cannot reach the API at ${API_URL}`, null);
+    throw new ApiError(0, "UNREACHABLE", "Cannot reach the server. Check your connection", null);
   }
   const payload = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
@@ -36,7 +49,7 @@ export async function api<T>(
     throw new ApiError(
       response.status,
       error?.code ?? "HTTP_ERROR",
-      error?.message ?? `The API answered ${response.status}`,
+      describeError(error) ?? `The server answered ${response.status}`,
       payload,
     );
   }

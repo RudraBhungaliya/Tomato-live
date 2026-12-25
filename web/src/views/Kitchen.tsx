@@ -1,9 +1,9 @@
 import { Bike, ChefHat, Clock } from "lucide-react";
 import { useState } from "react";
 import { api, message, post } from "../api";
-import { Badge, Button, Empty, Notice } from "../components/ui";
+import { Badge, Button, Notice, OrderId, Skeleton } from "../components/ui";
 import { useNow, usePoll } from "../hooks";
-import { money, shortId } from "../lib";
+import { money } from "../lib";
 import type { Actor, Order, OrderStatus, Restaurant } from "../types";
 
 const SHOWN = 20;
@@ -30,7 +30,7 @@ function Ticket(props: { order: Order; place?: string; now: number; act: (status
   return (
     <li className="card animate-enter space-y-3 p-4">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="num font-medium text-white">#{shortId(order.id)}</span>
+        <OrderId id={order.id} />
         <span className="flex items-center gap-1 text-xs text-zinc-400">
           <Clock size={12} aria-hidden /> {waited(order.created_at, props.now)}
         </span>
@@ -78,6 +78,7 @@ function Ticket(props: { order: Order; place?: string; now: number; act: (status
 
 export function Kitchen(props: {
   owner: Actor;
+  refreshes: number;
   restaurants: Restaurant[] | null;
   helping: boolean | null; // null outside the demo
   onHelp: (on: boolean) => void;
@@ -106,7 +107,7 @@ export function Kitchen(props: {
       setError(message(e));
     }
   };
-  usePoll(load, 2500, owner.token);
+  usePoll(load, 2500, `${owner.token}${props.refreshes}`);
 
   const act = (id: string) => async (status: OrderStatus, reason?: string) => {
     try {
@@ -118,7 +119,7 @@ export function Kitchen(props: {
     await load();
   };
 
-  if (!orders) return error ? <div className="p-4"><Notice tone="tomato">{error}</Notice></div> : <Empty title="Loading orders" />;
+  if (!orders) return error ? <div className="p-4"><Notice tone="tomato">{error}</Notice></div> : <Skeleton label="Loading orders" blocks={6} className="grid gap-4 md:grid-cols-3" block="h-36" />;
   return (
     <div className="h-full space-y-4 overflow-y-auto p-4">
       {props.helping !== null && (

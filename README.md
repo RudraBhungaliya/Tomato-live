@@ -18,7 +18,7 @@ docker compose run --rm simulator python scripts/check_contract.py    # the API 
 
 Open http://127.0.0.1:3000 for the dashboard, http://127.0.0.1:8000/docs for the API. Both are
 published on loopback only, so nobody else on your network can reach the eval endpoints. Set
-`API_PORT` and `PUBLIC_API_URL` if 8000 is taken. The compose file uses development secrets.
+`API_PORT` and `VITE_API_URL` if 8000 is taken. The compose file uses development secrets.
 
 ## Try it
 
@@ -88,7 +88,7 @@ second. API processes are stateless and share one pub/sub connection each, so th
 
 ### Benchmark results (Docker, local laptop)
 
-- **Suite:** 183 tests and 39 HTTP contract checks passing
+- **Suite:** 187 tests and 42 HTTP contract checks passing
 - **Scale:** 200 orders, 100 moving riders, **200/200 delivered in 192 s**
 - **Correctness:** **0** double assignments, **0** capacity violations
 - **Latency:**
@@ -197,7 +197,8 @@ Interactive docs are at `/docs`. The main endpoints:
 | `POST /api/payments/webhook` | signed by the provider |
 | `POST /api/support/ask` | people on the order |
 | `GET /api/ops/overview`, `/api/ops/stream` (SSE) | admin |
-| `POST /api/eval/actors` (optional `{"riders", "restaurants", "customers", "near": {"lat", "lng"}, "rider_capacity"}`) | only with `EVAL_ENABLED=true` |
+| `GET /` | anyone; links to the docs, readiness and metrics |
+| `POST /api/eval/actors`, new accounts on every call (optional `{"riders", "restaurants", "customers", "near": {"lat", "lng"}, "rider_capacity"}`) | only with `EVAL_ENABLED=true` |
 
 Amounts, including `total`, are integers in paise. Every error looks like this:
 
@@ -233,7 +234,7 @@ facts, and the rules take over if it fails. No names or addresses are sent. The 
 ## Dashboard
 
 `web/` is React, TypeScript, Tailwind and Leaflet, served by an unprivileged nginx. The API address is
-fixed at build time (`PUBLIC_API_URL` in compose). With `EVAL_ENABLED=true` it signs itself in with
+fixed at build time (`VITE_API_URL`, by default `http://127.0.0.1:8000`). With `EVAL_ENABLED=true` it signs itself in with
 the test accounts. Otherwise people sign in or create an account and see only the pages for their
 role. No payment provider is connected, so those orders wait until one calls the webhook.
 
@@ -245,13 +246,33 @@ npm test && npm run build
 Map tiles come from OpenStreetMap's public server, which is fine for a demo. For real
 traffic, set `MAP_TILE_URL` to your provider's URL template and rebuild `web`.
 
+## Deploy for grading
+
+[`render.yaml`](render.yaml) sets up everything on [Render](https://render.com): the API with its
+workers in one container, Postgres, Redis and the dashboard.
+
+1. Open https://render.com/deploy?repo=https://github.com/RudraBhungaliya/Tomato-live and apply it.
+2. Check the live API, with its URL from the Render dashboard:
+
+   ```bash
+   docker compose run --rm --no-deps -e BASE_URL=https://YOUR-API.onrender.com simulator python scripts/check_contract.py
+   ```
+
+Migrations run at every start and `JWT_SECRET` is generated. On the free plan the API sleeps after
+15 idle minutes and needs about a minute to wake; choose a paid plan for it while it is being judged.
+Anyone with the URL can get an admin token, so delete the deployment afterwards. A private
+repository also needs [Render's GitHub App](https://github.com/apps/render).
+
+On another host, run `sh start.sh` with `WORKERS_IN_API=true`, `APP_ENV=grading`,
+`EVAL_ENABLED=true`, `DATABASE_URL`, `REDIS_URL`, `WEBHOOK_SECRET` and a random `JWT_SECRET`.
+
 ## Production
 
 Set `APP_ENV=production`. The process then refuses to start with the development JWT secret, the
 test webhook secret, `EVAL_ENABLED=true`, or a wildcard CORS origin. `.env.example` and
 `app/config.py` list all settings.
 
-- **Image:** `docker build --target runtime .` leaves out the tests and tools that the local image has.
+- **Image:** `docker build .` builds the `runtime` stage, without the tests and tools of the local image.
 - **Migrations:** run `alembic upgrade head` as a job before each deploy. Nothing creates tables at startup.
 - **First admin:** `ADMIN_PASSWORD=... python -m app.cli create-admin you@example.com`
 - **Load balancer:** route `/api/payments/webhook` and the SSE paths to their own API pools if you

@@ -16,7 +16,7 @@ x-app: &app
     JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-change-me-0123456789}
     WEBHOOK_SECRET: ${WEBHOOK_SECRET:-whsec_aiopen_r2_test}
     EVAL_ENABLED: ${EVAL_ENABLED:-true}
-    CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+    CORS_ORIGINS: ${CORS_ORIGINS:-}
     SUPPORT_LLM_ENABLED: ${SUPPORT_LLM_ENABLED:-false}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
@@ -100,7 +100,7 @@ services:
     build:
       context: web
       args:
-        API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+        VITE_API_URL: ${VITE_API_URL:-http://127.0.0.1:8000}
         TILE_URL: ${MAP_TILE_URL:-}  # empty: OpenStreetMap
     image: tomato-live-web
     restart: unless-stopped

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, post } from "./api";
+import { api, message, post } from "./api";
 import { usePoll } from "./hooks";
 import { between, isOver } from "./lib";
 import type { Actor, Actors, Offer, Order } from "./types";
@@ -161,6 +161,7 @@ export function useDemoHelper(options: {
 export function useMyPosition(rider: Actor, online: boolean, pretend: Spot | null) {
   const [spot, setSpot] = useState<Spot | null>(null);
   const [problem, setProblem] = useState("");
+  const [unsent, setUnsent] = useState("");
   const latest = useRef<Spot | null>(null);
   latest.current = pretend ?? spot;
 
@@ -180,11 +181,16 @@ export function useMyPosition(rider: Actor, online: boolean, pretend: Spot | nul
 
   usePoll(
     async () => {
-      if (online && latest.current)
+      if (!online || !latest.current) return;
+      try {
         await post(`/api/riders/${rider.id}/location`, rider.token, latest.current);
+        setUnsent("");
+      } catch (e) {
+        setUnsent(`${message(e)}. Orders cannot find you until this is back.`);
+      }
     },
     2500,
     `${rider.id}${online}`,
   );
-  return { spot: pretend ?? spot, problem };
+  return { spot: pretend ?? spot, problem: problem || unsent };
 }

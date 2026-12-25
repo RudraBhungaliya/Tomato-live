@@ -1,7 +1,7 @@
 import { ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { CityMap, PlaceMarker, type Point, RiderMarker, Route } from "../components/CityMap";
-import { Badge, DOTS, Empty } from "../components/ui";
+import { Badge, DOTS, OrderId, Skeleton } from "../components/ui";
 import { clock, describeEvent, riderName, shortId } from "../lib";
 import type { Overview } from "../types";
 
@@ -72,7 +72,8 @@ function LiveMap({ overview }: { overview: Overview }) {
 
 export function Tower(props: { overview: Overview | null; onOpenOrder: (id: string) => void }) {
   const { overview } = props;
-  if (!overview) return <Empty title="Waiting for the first update" />;
+  if (!overview)
+    return <Skeleton label="Waiting for the first update" blocks={5} className="grid gap-2 sm:grid-cols-5" />;
   const { stats, orders_by_status: by } = overview;
   const doubles = stats.double_assignments_24h;
 
@@ -164,14 +165,17 @@ export function Tower(props: { overview: Overview | null; onOpenOrder: (id: stri
                   {detail && <p className="truncate text-xs text-zinc-400">{detail}</p>}
                 </div>
                 <div className="num text-right text-xs text-zinc-400">
-                  <button
-                    type="button"
-                    onClick={() => props.onOpenOrder(event.order_id)}
-                    className="text-zinc-200 underline decoration-white/20 underline-offset-2 hover:decoration-white"
-                  >
-                    {shortId(event.order_id)}
-                  </button>
-                  <p>{clock(event.created_at)}</p>
+                  <OrderId id={event.order_id} />
+                  <p>
+                    <button
+                      type="button"
+                      onClick={() => props.onOpenOrder(event.order_id)}
+                      className="mr-2 text-zinc-200 underline decoration-white/20 underline-offset-2 hover:decoration-white"
+                    >
+                      Track
+                    </button>
+                    {clock(event.created_at)}
+                  </p>
                 </div>
               </li>
             );

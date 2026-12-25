@@ -16,7 +16,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { api, message, post } from "../api";
 import { CityMap, FitTo, PickPoint, PlaceMarker, type Point, Route } from "../components/CityMap";
-import { Button, Empty, Notice } from "../components/ui";
+import { Button, Empty, Notice, Skeleton } from "../components/ui";
 import { useStored } from "../hooks";
 import { distanceKm, money } from "../lib";
 import type { Actor, Kitchen, MenuItem, Order as OrderType, Restaurant } from "../types";
@@ -270,17 +270,20 @@ export function Order(props: {
   const [kitchen, setKitchen] = useState<Kitchen | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [error, setError] = useState("");
+  const [opening, setOpening] = useState(false);
   const top = useRef<HTMLDivElement>(null);
   const basket = useRef<HTMLDivElement>(null);
 
   const open = async (id: string) => {
     setError("");
+    setOpening(true);
     try {
       setKitchen(await api<Kitchen>(`/api/restaurants/${id}`));
       setCart({});
     } catch (e) {
       setError(message(e));
     }
+    setOpening(false);
   };
   useEffect(() => {
     void top.current?.scrollTo(0, 0);
@@ -295,7 +298,9 @@ export function Order(props: {
     return () => observer.disconnect();
   }, [kitchen]);
 
-  if (!props.restaurants) return <Empty title="Loading restaurants" />;
+  const grid = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
+  if (!props.restaurants) return <Skeleton label="Loading restaurants" blocks={6} className={grid} />;
+  if (opening) return <Skeleton label="Loading the menu" blocks={5} className="mx-auto max-w-5xl space-y-2" />;
   const count = Object.values(cart).reduce((a, b) => a + b, 0);
 
   return (
@@ -305,8 +310,8 @@ export function Order(props: {
           <>
             <h2 className="text-2xl font-semibold text-white">What would you like to eat?</h2>
             <p className="mt-1 mb-6 text-zinc-400">Choose a restaurant to see its menu.</p>
-            {error && <Notice tone="tomato">{error}</Notice>}
-            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {error && <div className="mb-3"><Notice tone="tomato">{error}</Notice></div>}
+            <ul className={grid}>
               {props.restaurants.map((r) => (
                 <li key={r.id}>
                   <button

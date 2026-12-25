@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from redis.asyncio import Redis
+from redis.asyncio import BlockingConnectionPool, Redis
 
 from app.config import get_settings
 
@@ -38,14 +38,16 @@ def rider_location_channel(rider_id) -> str:
 
 
 def make_redis(read_timeout: float | None = 2) -> Redis:
-    return Redis.from_url(
+    pool = BlockingConnectionPool.from_url(
         get_settings().redis_url,
         decode_responses=True,
         socket_connect_timeout=1,
         socket_timeout=read_timeout,
         health_check_interval=30,
-        max_connections=200,
+        max_connections=get_settings().redis_max_connections,
+        timeout=2,  # for a free connection
     )
+    return Redis.from_pool(pool)
 
 
 @lru_cache

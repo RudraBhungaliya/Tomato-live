@@ -1,9 +1,9 @@
 import { Flag, PackagePlus, TimerOff, Trophy } from "lucide-react";
 import { useState } from "react";
 import { ApiError, api, message, post } from "../api";
-import { Badge, Button, DOTS, Notice, Ring, type Tone } from "../components/ui";
+import { Badge, Button, DOTS, Notice, OrderId, Ring, type Tone } from "../components/ui";
 import { useNow, usePoll } from "../hooks";
-import { clock, describeEvent, riderName, secondsUntil, shortId } from "../lib";
+import { clock, describeEvent, riderName, secondsUntil } from "../lib";
 import type { Actors, Offer, Order, OrderEvent, Overview, RaceResult } from "../types";
 
 type Result = { tone: Tone; status: number; text: string; body?: unknown };
@@ -28,6 +28,7 @@ async function createReadyOrder(actors: Actors, onStep: (text: string) => void):
 
 function TimeoutLab(props: {
   actors: Actors;
+  refreshes: number;
   overview: Overview | null;
   driving: boolean;
   onDrive: () => void;
@@ -36,6 +37,7 @@ function TimeoutLab(props: {
   const { actors, overview } = props;
   const [orderId, setOrderId] = useState<string | null>(null);
   const [step, setStep] = useState("");
+  const [lost, setLost] = useState("");
   const [busy, setBusy] = useState(false);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -52,17 +54,22 @@ function TimeoutLab(props: {
   usePoll(
     async () => {
       if (!orderId) return;
-      const token = actors.admin.token;
-      setOrder(await api<Order>(`/api/orders/${orderId}`, { token }));
-      setEvents(await api<OrderEvent[]>(`/api/orders/${orderId}/timeline`, { token }));
-      const current = actors.riders.find((r) => r.id === riderId);
-      if (!current) return;
-      const { offers: open } = await api<{ offers: Offer[] }>(`/api/riders/${current.id}/offers`, { token: current.token });
-      const mine = open.find((o) => o.order_id === orderId);
-      if (mine) setOffer(mine); // an expired one stays on screen, so it can be accepted late
+      try {
+        const token = actors.admin.token;
+        setOrder(await api<Order>(`/api/orders/${orderId}`, { token }));
+        setEvents(await api<OrderEvent[]>(`/api/orders/${orderId}/timeline`, { token }));
+        const current = actors.riders.find((r) => r.id === riderId);
+        if (!current) return setLost("");
+        const { offers: open } = await api<{ offers: Offer[] }>(`/api/riders/${current.id}/offers`, { token: current.token });
+        const mine = open.find((o) => o.order_id === orderId);
+        if (mine) setOffer(mine); // an expired one stays on screen, so it can be accepted late
+        setLost("");
+      } catch (e) {
+        setLost(message(e));
+      }
     },
     1000,
-    `${orderId}${riderId}`,
+    `${orderId}${riderId}${props.refreshes}`,
   );
 
   const run = async (work: () => Promise<void>) => {
@@ -130,9 +137,10 @@ function TimeoutLab(props: {
           {orderId ? "New test order" : "Create a test order"}
         </Button>
         {orderId && (
-          <Button onClick={() => props.onOpenOrder(orderId)}>
-            Track <span className="num">{shortId(orderId)}</span>
-          </Button>
+          <>
+            <OrderId id={orderId} />
+            <Button onClick={() => props.onOpenOrder(orderId)}>Track it</Button>
+          </>
         )}
         {orderId && order && !["CANCELLED", "DELIVERED", "PICKED_UP"].includes(order.status) && (
           <Button disabled={busy} onClick={cancel}>Cancel order</Button>
@@ -193,6 +201,8 @@ function TimeoutLab(props: {
           )}
         </div>
       )}
+
+      {lost && <Notice tone="tomato">{lost}. Trying again every second.</Notice>}
 
       {story.length > 0 && (
         <ol aria-label="Dispatch history" className="space-y-2 border-t border-white/10 pt-4">

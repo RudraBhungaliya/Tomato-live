@@ -14,6 +14,16 @@ from app.sse import hub
 router = APIRouter(tags=["ops"])
 
 
+@router.get("/")
+async def index() -> dict:
+    return {
+        "service": "Tomato Live",
+        "description": "Food ordering with live dispatch and tracking",
+        "status": "ok",
+        "links": {"docs": "/docs", "ready": "/health/ready", "metrics": "/metrics"},
+    }
+
+
 @router.get("/health/live")
 async def live() -> dict:
     return {"status": "ok"}
