@@ -1,11 +1,29 @@
+# Secrets and local settings
 .env
+.env.local
+.env.*.local
+
+# Python
 .venv/
 venv/
 __pycache__/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
-.DS_Store
-.claude/
+.coverage
+htmlcov/
+
+# Web
 node_modules/
 web/dist/
+.vite/
+*.tsbuildinfo
+
+# Logs, and output saved from simulator or dashboard check runs
+*.log
+logs/
+artifacts/
+
+# Tools
+.DS_Store
+.claude/
