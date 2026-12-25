@@ -1,0 +1,222 @@
+"""Drives a running stack through its public API and proves no order is assigned twice.
+
+    python scripts/simulator.py --orders 200 --riders 100
+
+Riders move, listen on their offer stream, and race to accept. Latency is measured here, on
+one clock: from sending READY until the first rider sees the offer, and until assignment.
+Needs EVAL_ENABLED=true. Set DATABASE_URL to also check the result in Postgres.
+"""
+
+import argparse
+import asyncio
+import json
+import os
+import random
+import sys
+import time
+from collections import Counter
+
+import httpx
+
+from app.security import sign_webhook
+
+READY_RATE = 10  # orders becoming READY per second
+
+
+class Simulation:
+    def __init__(self, client: httpx.AsyncClient, actors: dict, orders: int):
+        self.client = client
+        self.actors = actors
+        self.count = orders
+        self.ready_at: dict[str, float] = {}
+        self.first_offer: dict[str, float] = {}
+        self.assigned: dict[str, float] = {}
+        self.winners: dict[str, list[str]] = {}
+        self.delivered: set[str] = set()
+        self.responses: Counter = Counter()
+        self.done = asyncio.Event()
+        self.background: set[asyncio.Task] = set()
+
+    async def call(self, method: str, path: str, actor: dict | None = None, **kwargs):
+        headers = kwargs.pop("headers", {})
+        if actor:
+            headers["Authorization"] = f"Bearer {actor['token']}"
+        for attempt in range(5):
+            response = await self.client.request(method, path, headers=headers, **kwargs)
+            if response.status_code not in (429, 503):
+                break
+            await asyncio.sleep(float(response.headers.get("Retry-After", 1)) + attempt)
+        if response.status_code >= 400 and response.status_code != 409:
+            raise RuntimeError(f"{method} {path}: {response.status_code} {response.text}")
+        return response
+
+    async def move(self, rider: dict) -> None:
+        detail = self.actors["restaurant_detail"]
+        lat = detail["lat"] + random.uniform(-0.02, 0.02)
+        lng = detail["lng"] + random.uniform(-0.02, 0.02)
+        while not self.done.is_set():
+            lat += random.uniform(-0.0005, 0.0005)
+            lng += random.uniform(-0.0005, 0.0005)
+            await self.call(
+                "POST", f"/api/riders/{rider['id']}/location", rider, json={"lat": lat, "lng": lng}
+            )
+            await asyncio.sleep(random.uniform(1.5, 2.5))
+
+    async def listen(self, rider: dict) -> None:
+        path = f"/api/riders/{rider['id']}/offers/stream"
+        headers = {"Authorization": f"Bearer {rider['token']}"}
+        seen: set[str] = set()
+        while not self.done.is_set():
+            async with self.client.stream("GET", path, headers=headers, timeout=None) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line.startswith("data: ["):
+                        continue
+                    for offer in json.loads(line[6:]):
+                        if offer["id"] in seen:
+                            continue
+                        seen.add(offer["id"])
+                        self.first_offer.setdefault(offer["order_id"], time.perf_counter())
+                        task = asyncio.create_task(self.serve(rider, offer))
+                        self.background.add(task)
+
+    async def serve(self, rider: dict, offer: dict) -> None:
+        await asyncio.sleep(random.uniform(0, 0.05))  # close enough together to race
+        path = f"/api/riders/{rider['id']}/offers/{offer['id']}/accept"
+        response = await self.call("POST", path, rider)
+        order_id = offer["order_id"]
+        if response.status_code == 409:
+            self.responses[response.json()["error"]["code"]] += 1
+            return
+        self.responses["ACCEPTED"] += 1
+        self.assigned.setdefault(order_id, time.perf_counter())
+        self.winners.setdefault(order_id, []).append(rider["id"])
+        for status in ("PICKED_UP", "DELIVERED"):
+            await asyncio.sleep(random.uniform(0.2, 0.6))
+            await self.call(
+                "PATCH", f"/api/orders/{order_id}/status", rider, json={"status": status}
+            )
+        self.delivered.add(order_id)
+        if len(self.delivered) == self.count:
+            self.done.set()
+
+    async def place(self, number: int) -> None:
+        await asyncio.sleep(number / READY_RATE)
+        customer, restaurant = self.actors["customer"], self.actors["restaurant"]
+        detail = self.actors["restaurant_detail"]
+        body = {
+            "restaurant_id": detail["id"],
+            "items": [{"menu_item_id": random.choice(detail["menu"])["id"], "quantity": 1}],
+            "delivery_address": f"House {number}",
+        }
+        order = (await self.call("POST", "/api/orders", customer, json=body)).json()
+        event = {
+            "id": f"evt_sim_{order['id']}",
+            "type": "payment.succeeded",
+            "data": {"order_id": order["id"], "amount": order["total"]},
+        }
+        raw = json.dumps(event).encode()
+        signature = {"X-Webhook-Signature": sign_webhook(raw, int(time.time()))}
+        await self.call("POST", "/api/payments/webhook", content=raw, headers=signature)
+        path = f"/api/orders/{order['id']}/status"
+        await self.call("PATCH", path, restaurant, json={"status": "PREPARING"})
+        self.ready_at[order["id"]] = time.perf_counter()
+        await self.call("PATCH", path, restaurant, json={"status": "READY"})
+
+    async def run(self, seconds: float) -> None:
+        riders = self.actors["riders"]
+        forever = [asyncio.create_task(self.move(r)) for r in riders]
+        forever += [asyncio.create_task(self.listen(r)) for r in riders]
+        await asyncio.sleep(2)  # everyone has a position and a stream
+        try:
+            async with asyncio.timeout(seconds):
+                await asyncio.gather(*(self.place(n) for n in range(self.count)))
+                await self.done.wait()
+        except TimeoutError:
+            print(f"Timed out after {seconds:.0f}s")
+        failures = [t for t in (*forever, *self.background) if t.done() and t.exception()]
+        for task in forever:
+            task.cancel()
+        await asyncio.gather(*forever, *self.background, return_exceptions=True)
+        for task in failures[:5]:
+            print(f"Task failed: {task.exception()!r}")
+
+
+def percentiles(name: str, samples: list[float]) -> None:
+    ordered = sorted(samples)
+    if not ordered:
+        print(f"{name:<24} no samples")
+        return
+    p50, p95, p99 = (
+        ordered[min(len(ordered) - 1, int(len(ordered) * q))] * 1000 for q in (0.50, 0.95, 0.99)
+    )
+    print(f"{name:<24} p50 {p50:7.0f} ms   p95 {p95:7.0f} ms   p99 {p99:7.0f} ms")
+
+
+async def check_database(url: str, order_ids: list[str]) -> bool:
+    import asyncpg
+
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        doubles = await conn.fetchval(
+            "SELECT count(*) FROM (SELECT order_id FROM dispatch_offers WHERE status = 'ACCEPTED'"
+            " AND order_id = ANY($1::uuid[]) GROUP BY 1 HAVING count(*) > 1) t",
+            order_ids,
+        )
+        repeated = await conn.fetchval(
+            "SELECT count(*) FROM (SELECT order_id FROM order_events WHERE type = 'ORDER_ASSIGNED'"
+            " AND order_id = ANY($1::uuid[]) GROUP BY 1 HAVING count(*) > 1) t",
+            order_ids,
+        )
+        drift = await conn.fetchval(
+            "SELECT count(*) FROM riders r WHERE active_orders <> (SELECT count(*) FROM orders o"
+            " WHERE o.rider_id = r.id AND o.status IN ('ASSIGNED', 'PICKED_UP'))"
+        )
+    finally:
+        await conn.close()
+    print(f"Postgres: orders with two accepted offers {doubles}, assigned twice {repeated}")
+    print(f"Postgres: riders whose load counter disagrees with their orders {drift}")
+    return doubles == repeated == drift == 0
+
+
+async def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--base-url", default=os.environ.get("BASE_URL", "http://localhost:8000"))
+    parser.add_argument("--orders", type=int, default=200)
+    parser.add_argument("--riders", type=int, default=100)
+    parser.add_argument("--timeout", type=float, default=120)
+    args = parser.parse_args()
+
+    limits = httpx.Limits(max_connections=args.riders + 200)
+    async with httpx.AsyncClient(base_url=args.base_url, limits=limits, timeout=30) as client:
+        response = await client.get("/api/eval/actors", params={"riders": args.riders})
+        if response.status_code == 404:
+            print("The simulator needs EVAL_ENABLED=true on the API")
+            return 2
+        response.raise_for_status()
+        simulation = Simulation(client, response.json(), args.orders)
+        started = time.perf_counter()
+        await simulation.run(args.timeout)
+        elapsed = time.perf_counter() - started
+
+    s = simulation
+    print(f"\n{args.orders} orders, {args.riders} moving riders, {elapsed:.1f}s")
+    print(f"Delivered {len(s.delivered)}/{args.orders}; accept responses: {dict(s.responses)}")
+    percentiles(
+        "READY to offer seen",
+        [t - s.ready_at[o] for o, t in s.first_offer.items() if o in s.ready_at],
+    )
+    percentiles(
+        "READY to assigned", [t - s.ready_at[o] for o, t in s.assigned.items() if o in s.ready_at]
+    )
+    doubles = sum(len(w) > 1 for w in s.winners.values())
+    print(f"API: orders won by more than one rider {doubles}")
+    ok = doubles == 0 and len(s.delivered) == args.orders
+    if url := os.environ.get("DATABASE_URL"):
+        ok = await check_database(url, list(s.ready_at)) and ok
+    print("PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))
