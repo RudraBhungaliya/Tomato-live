@@ -12,7 +12,7 @@ from app.logs import get_logger, setup_logging
 from app.middleware import BodyLimitMiddleware, RequestContextMiddleware
 from app.ratelimit import limit
 from app.redis_client import close_redis
-from app.routes import auth, evaluation, ops, orders, payments, restaurants, riders
+from app.routes import auth, evaluation, ops, orders, payments, restaurants, riders, support
 from app.sse import hub
 from app.tracing import setup_tracing
 
@@ -63,7 +63,7 @@ def create_app() -> FastAPI:
     default_limit = [Depends(limit("api", "rate_limit_per_minute"))]
     app.include_router(ops.router)
     app.include_router(payments.router)  # has its own, higher limit
-    for module in (auth, restaurants, orders, riders):
+    for module in (auth, restaurants, orders, riders, support):
         app.include_router(module.router, dependencies=default_limit)
     if s.eval_enabled:
         app.include_router(evaluation.router, dependencies=default_limit)
