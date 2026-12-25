@@ -1,15 +1,18 @@
 """Deterministic actors for automated evaluation and the simulator."""
 
-from uuid import UUID, uuid5
+import math
+from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 
 from app.db import transaction
+from app.geo import KM_PER_DEGREE, Point
 from app.models import MenuItem, Restaurant, Rider, User
 from app.schemas import RestaurantDetail
 from app.security import create_token
+from app.services.locations import update_location
 from app.state_machine import Role
 
 NAMESPACE = UUID("7f1f0a52-8f0b-4d53-9b3e-0d6f5e3a1c77")
@@ -130,5 +133,73 @@ async def eval_actors(
         "restaurants": [
             {**RestaurantDetail.model_validate(found[id]).model_dump(), "token": owner_token}
             for id in kitchen_ids[:kitchen_count]
+        ],
+    }
+
+
+def _around(center: Point, index: int, count: int, reach_km: float) -> Point:
+    """Spread points over a disc; each index is further from the center than the last."""
+    km, angle = reach_km * index / count, index * 2.4
+    lat, lng = center
+    north, east = km * math.cos(angle), km * math.sin(angle)
+    return (
+        lat + north / KM_PER_DEGREE,
+        lng + east / (KM_PER_DEGREE * math.cos(math.radians(lat))),
+    )
+
+
+async def new_actors(
+    rider_count: int, kitchen_count: int, customer_count: int, near: Point | None, capacity: int
+) -> dict:
+    """Accounts nobody has used before. Each restaurant has an owner of its own."""
+    run = uuid4().hex[:8]
+
+    def users(kind: str, role: Role, count: int) -> list[dict]:
+        return [_user(f"zone-{run}-{kind}-{n:03d}", role) for n in range(1, count + 1)]
+
+    customers = users("customer", Role.CUSTOMER, customer_count)
+    owners = users("kitchen", Role.RESTAURANT, kitchen_count)
+    riders = users("rider", Role.RIDER, rider_count)
+    admin = _user("eval-admin", Role.ADMIN)
+    center = near or KITCHENS[0][1:]
+    kitchens = []
+    for n, owner in enumerate(owners):
+        lat, lng = _around(center, n, kitchen_count, 0.5)
+        menu = [
+            MenuItem(id=uuid4(), name=dish, price=price, available=True)
+            for dish, price in sorted(MENU)
+        ]
+        kitchens.append(
+            Restaurant(
+                id=uuid4(),
+                owner_id=owner["id"],
+                name=owner["name"],
+                lat=lat,
+                lng=lng,
+                is_open=True,
+                menu=menu,
+            )
+        )
+    async with transaction() as session:
+        await session.execute(pg_insert(User).values([admin]).on_conflict_do_nothing())
+        await session.execute(pg_insert(User).values([*customers, *owners, *riders]))
+        rows = [{"id": r["id"], "name": r["name"], "capacity": capacity} for r in riders]
+        await session.execute(pg_insert(Rider).values(rows))
+        session.add_all(kitchens)
+    if near:
+        for n, rider in enumerate(riders, 1):
+            await update_location(rider["id"], *_around(near, n, rider_count, 1.5))
+
+    details = [RestaurantDetail.model_validate(k) for k in kitchens]
+    return {
+        "customers": [_actor(c) for c in customers],
+        "customer": _actor(customers[0]),
+        "restaurant": {**_actor(owners[0]), "restaurant_id": kitchens[0].id},
+        "admin": _actor(admin),
+        "riders": [{**_actor(r), "capacity": capacity} for r in riders],
+        "restaurant_detail": details[0],
+        "restaurants": [
+            {**detail.model_dump(), "token": _actor(owner)["token"]}
+            for detail, owner in zip(details, owners, strict=True)
         ],
     }

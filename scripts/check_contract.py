@@ -3,7 +3,7 @@
     python scripts/check_contract.py
 
 It imports nothing from the app, so it cannot share a mistake with it. It waits out a real
-30 second offer. Do not run it together with the simulator: they use the same riders.
+30 second offer. It makes its own accounts far from the simulator, so both can run at once.
 """
 
 import asyncio
@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import random
 import sys
 import time
 from uuid import uuid4
@@ -108,7 +109,9 @@ class Contract:
 
     async def actors(self) -> None:
         asked = {"riders": 6, "restaurants": 2, "customers": 2}
-        response = await self.http.post("/api/eval/actors", json=asked)
+        near = {"lat": random.uniform(20, 26), "lng": random.uniform(74, 82)}
+        request = {**asked, "near": near, "rider_capacity": 2}
+        response = await self.http.post("/api/eval/actors", json=request)
         body = response.json()
         counts = {kind: len(body.get(kind, [])) for kind in asked}
         check("actors: returns as many of each kind as asked", counts == asked, counts)
@@ -122,11 +125,11 @@ class Contract:
             check(f"actors: {kind} have {', '.join(wanted)}", ok, list(body[kind][0]))
         self.riders, self.kitchen = body["riders"], body["restaurants"][0]
         self.customer, self.other_customer = body["customers"]
-        for rider in self.riders:
-            path = f"/api/riders/{rider['id']}"
-            now = (await self.http.get(path, headers=auth(rider))).json()
-            if now["active_orders"]:
-                sys.exit(f"{now['name']} is still carrying orders; let the simulator finish first")
+        ok = all(rider["capacity"] == 2 for rider in self.riders)
+        check("actors: riders have the capacity asked for", ok, self.riders)
+        places = [(k["lat"], k["lng"]) for k in body["restaurants"]]
+        ok = all(abs(a - near["lat"]) + abs(b - near["lng"]) < 0.03 for a, b in places)
+        check("actors: restaurants are near the point asked for", ok, places)
 
     async def orders(self) -> dict:
         address = f"Contract check {uuid4().hex}"
