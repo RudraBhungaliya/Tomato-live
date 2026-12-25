@@ -196,8 +196,8 @@ cd web && npm ci && npm run dev    # http://localhost:3000, against the API on p
 npm test && npm run build
 ```
 
-Map tiles come from OpenStreetMap's public server, which is fine for a demo. Use your own tile
-provider for real traffic.
+Map tiles come from OpenStreetMap's public server, which is fine for a demo. For real
+traffic, set `MAP_TILE_URL` to your provider's URL template and rebuild `web`.
 
 ## Production
 
