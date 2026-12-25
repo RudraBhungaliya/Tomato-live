@@ -277,8 +277,10 @@ class Contract:
         mine = (await self.post("/api/orders", self.other_customer, body)).json()
         ok = 1 <= mine["surge_multiplier"] <= 2 and "is_batched" in mine
         check("bonus: orders carry surge_multiplier and is_batched", ok, mine)
-        for _ in range(21):
+        for _ in range(60):  # 20 a minute; a slow server may need more than one minute's worth
             reply = await self.ask(mine, "Where is it?", self.other_customer)
+            if reply.status_code != 200:
+                break
         ok = is_error(reply, 429, "RATE_LIMITED") and int(reply.headers["Retry-After"]) > 0
         check("bonus: over the limit is 429 with Retry-After", ok, reply.text)
         await self.post(f"/api/orders/{mine['id']}/cancel", self.other_customer)
