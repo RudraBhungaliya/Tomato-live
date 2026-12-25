@@ -5,6 +5,7 @@ import json
 import signal
 import socket
 import sys
+from contextlib import asynccontextmanager
 from uuid import UUID
 
 import httpx
@@ -14,8 +15,8 @@ from app.services.dispatch import dispatch_order
 from tests.helpers import World, auth
 
 
-@pytest.fixture
-async def server(clean):
+@asynccontextmanager
+async def running_server():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -33,6 +34,12 @@ async def server(clean):
     if process.returncode is None:
         process.kill()
     await process.wait()
+
+
+@pytest.fixture
+async def server(clean):
+    async with running_server() as running:
+        yield running
 
 
 class Stream:
@@ -139,3 +146,20 @@ async def test_sigterm_closes_streams_and_exits_quickly(server):
         assert 500 <= int(goodbye["retry"]) <= 5000
     async with asyncio.timeout(5):
         await process.wait()
+
+
+async def test_one_process_can_run_everything(clean, monkeypatch):
+    """WORKERS_IN_API: READY leads to an offer, and SIGTERM still exits cleanly."""
+    monkeypatch.setenv("WORKERS_IN_API", "true")
+    async with running_server() as (client, process):
+        world = await World.create(client, riders=1)
+        [rider] = world.riders
+        await world.locate(rider)
+        order = await world.ready_order()
+        async with asyncio.timeout(10):
+            while not (offers := await world.offers(rider)):
+                await asyncio.sleep(0.1)
+        assert offers[0]["order_id"] == order["id"]
+        process.send_signal(signal.SIGTERM)
+        async with asyncio.timeout(10):
+            assert await process.wait() in (0, -signal.SIGTERM)

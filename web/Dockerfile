@@ -5,12 +5,12 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 # Baked into the bundle and into the Content-Security-Policy.
-ARG API_URL=http://localhost:8000
+ARG VITE_API_URL=http://127.0.0.1:8000
 # Leaflet URL template of another tile provider, with one hostname, not {s}. Empty: OpenStreetMap.
 ARG TILE_URL=
-RUN VITE_API_URL="$API_URL" VITE_TILE_URL="$TILE_URL" npm run build \
+RUN VITE_API_URL="$VITE_API_URL" VITE_TILE_URL="$TILE_URL" npm run build \
   && TILE_ORIGIN="$(node -p 'new URL(process.env.TILE_URL || "https://tile.openstreetmap.org").origin')" \
-  && sed -i "s|__API_URL__|$API_URL|g; s|__TILE_ORIGIN__|$TILE_ORIGIN|g" nginx.conf
+  && sed -i "s|__API_URL__|${VITE_API_URL%/}|g; s|__TILE_ORIGIN__|$TILE_ORIGIN|g" nginx.conf
 
 FROM nginxinc/nginx-unprivileged:stable-alpine
 COPY --from=build /build/nginx.conf /etc/nginx/conf.d/default.conf

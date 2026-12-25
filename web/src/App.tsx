@@ -10,10 +10,10 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, message, post } from "./api";
+import { api, message } from "./api";
 import { Boundary } from "./components/Boundary";
 import { SignIn } from "./components/SignIn";
-import { Badge, Button, Empty, StreamPill } from "./components/ui";
+import { Badge, Button, Empty, Notice, RefreshButton, Skeleton, StreamPill } from "./components/ui";
 import { useDemoHelper } from "./helper";
 import { useStored, useStream } from "./hooks";
 import type { Actor, Actors, Order as OrderType, Overview, Restaurant } from "./types";
@@ -67,13 +67,16 @@ export function App() {
   const [cooking, setCooking] = useStored("tomato.cooking", false, sessionStorage);
   const [riding, setRiding] = useStored("tomato.riding", false, sessionStorage);
   const [cruising, setCruising] = useState(false);
+  const [refreshes, setRefreshes] = useState(0); // views reload whenever this changes
+  const [slow, setSlow] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const start = useCallback(async () => {
     setMode("loading");
     try {
       const config = await api<{ eval_enabled: boolean }>("/api/ops/config");
       if (config.eval_enabled) {
-        const all = await post<Actors>(`/api/eval/actors?riders=${SIMULATED + CREWS * (HELPERS + 1)}`);
+        const all = await api<Actors>(`/api/eval/actors?riders=${SIMULATED + CREWS * (HELPERS + 1)}`);
         setActors(all);
         setRestaurants(all.restaurants);
         setMode("demo");
@@ -87,6 +90,13 @@ export function App() {
     }
   }, []);
   useEffect(() => void start(), [start]);
+
+  // Free hosting puts an idle server to sleep; say so instead of looking stuck.
+  useEffect(() => {
+    if (mode !== "loading") return setSlow(false);
+    const timer = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(timer);
+  }, [mode]);
 
   useEffect(() => {
     const onHash = () => setChosen(hashView());
@@ -106,6 +116,19 @@ export function App() {
   });
   const online = overview?.online_riders ?? 0;
 
+  const refresh = async () => {
+    setRefreshes((n) => n + 1);
+    setNotice("");
+    try {
+      const open = await api<Restaurant[]>("/api/restaurants?limit=100");
+      // In the demo, keep to its own restaurants: automated tests add others.
+      setRestaurants((known) => (actors ? open.filter((r) => known?.some((k) => k.id === r.id)) : open));
+      if (admin) setOverview(await api<Overview>("/api/ops/overview", { token: admin.token }));
+    } catch (e) {
+      setNotice(message(e));
+    }
+  };
+
   const [crew] = useStored("tomato.crew", Math.floor(Math.random() * CREWS));
   const first = SIMULATED + crew * (HELPERS + 1);
   const helpers = useMemo(() => actors?.riders.slice(first, first + HELPERS) ?? [], [actors, first]);
@@ -122,11 +145,21 @@ export function App() {
     go("track");
   };
 
-  if (mode === "loading") return <Empty title="Getting things ready" />;
+  if (mode === "loading")
+    return (
+      <div className="mx-auto h-full max-w-5xl">
+        <Skeleton label="Getting things ready" className="grid gap-3 sm:grid-cols-3" blocks={6} />
+        {slow && (
+          <p className="text-center text-zinc-400">
+            The server is waking up. This can take a minute after a quiet spell.
+          </p>
+        )}
+      </div>
+    );
   if (mode === "error")
     return (
       <Empty title="We can't reach the kitchen">
-        <p className="mb-4">{error}. Start it with docker compose up.</p>
+        <p className="mb-4">{error}.</p>
         <Button primary onClick={start}>
           Try again
         </Button>
@@ -194,6 +227,7 @@ export function App() {
                 <StreamPill state={stream} />
               </span>
             )}
+            <RefreshButton onClick={refresh} />
             {demo ? (
               <div
                 role="group"
@@ -224,6 +258,13 @@ export function App() {
             )}
           </div>
         </header>
+        {(notice || (view.role === "ADMIN" && stream === "RECONNECTING")) && (
+          <div className="p-3">
+            <Notice tone="tomato">
+              {notice || "Live updates are interrupted. Reconnecting; the numbers below may be old."}
+            </Notice>
+          </div>
+        )}
         <main className="min-h-0 flex-1">
           <Boundary key={view.id}>
             {view.id === "order" && (
@@ -234,6 +275,7 @@ export function App() {
                 viewer={me("CUSTOMER")}
                 admin={admin}
                 mine={demo ? mine : null}
+                refreshes={refreshes}
                 restaurants={restaurants ?? []}
                 orderId={orderId}
                 onSelect={setOrderId}
@@ -242,6 +284,7 @@ export function App() {
             {view.id === "kitchen" && (
               <Kitchen
                 owner={me("RESTAURANT")}
+                refreshes={refreshes}
                 restaurants={restaurants}
                 helping={demo ? !cooking : null}
                 onHelp={(on) => setCooking(!on)}
@@ -252,6 +295,7 @@ export function App() {
               (actors ? (
                 <Lab
                   actors={actors}
+                  refreshes={refreshes}
                   overview={overview}
                   driving={cruising}
                   onDrive={() => setCruising(true)}
@@ -262,7 +306,7 @@ export function App() {
                   Start the API with EVAL_ENABLED=true. Never do that in production.
                 </Empty>
               ))}
-            {view.id === "health" && <Health overview={overview} />}
+            {view.id === "health" && <Health overview={overview} refreshes={refreshes} />}
           </Boundary>
           {/* Stays mounted, so changing the page does not take you offline. */}
           {allowed.some((v) => v.id === "rider") && (
@@ -270,6 +314,7 @@ export function App() {
               <Boundary>
                 <Rider
                   rider={me("RIDER")}
+                  refreshes={refreshes}
                   demo={demo}
                   restaurants={restaurants}
                   online={riding}

@@ -2,10 +2,10 @@ import { Bike, MapPin, Power, Store } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, message, post } from "../api";
 import { CityMap, FitTo, PlaceMarker, type Point, RiderMarker, Route } from "../components/CityMap";
-import { Button, Notice, Ring } from "../components/ui";
+import { Button, Notice, OrderId, Ring, Skeleton } from "../components/ui";
 import { useMyPosition } from "../helper";
 import { useNow, usePoll, useStream } from "../hooks";
-import { between, money, secondsUntil, shortId } from "../lib";
+import { between, money, secondsUntil } from "../lib";
 import type { Actor, Offer, Order, Restaurant } from "../types";
 
 const DEMO_RIDE = 15_000;
@@ -13,6 +13,7 @@ type Spot = { lat: number; lng: number };
 
 export function Rider(props: {
   rider: Actor;
+  refreshes: number;
   demo: boolean;
   restaurants: Restaurant[] | null;
   online: boolean;
@@ -20,7 +21,9 @@ export function Rider(props: {
 }) {
   const { rider, online, demo } = props;
   const [offers, setOffers] = useState<Offer[]>([]);
-  const [trips, setTrips] = useState<Order[]>([]);
+  const [loaded, setLoaded] = useState<Order[] | null>(null);
+  const trips = loaded ?? [];
+  const [offline, setOffline] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const now = useNow();
@@ -30,12 +33,17 @@ export function Rider(props: {
   });
 
   const load = useCallback(async () => {
-    const lists = await Promise.all(
-      ["PICKED_UP", "READY"].map((s) => api<Order[]>(`/api/orders?status=${s}`, { token: rider.token })),
-    );
-    setTrips(lists.flat());
+    try {
+      const lists = await Promise.all(
+        ["PICKED_UP", "READY"].map((s) => api<Order[]>(`/api/orders?status=${s}`, { token: rider.token })),
+      );
+      setLoaded(lists.flat());
+      setOffline("");
+    } catch (e) {
+      setOffline(message(e));
+    }
   }, [rider.token]);
-  usePoll(load, 3000, rider.token);
+  usePoll(load, 3000, `${rider.token}${props.refreshes}`);
 
   // Finish one delivery before collecting the next.
   const trip = trips[0];
@@ -117,7 +125,9 @@ export function Rider(props: {
           </p>
         )}
         {problem && <Notice tone="busy">{problem}</Notice>}
+        {offline && <Notice tone="tomato">{offline}. Your deliveries may be out of date.</Notice>}
         {error && <Notice tone="tomato">{error}</Notice>}
+        {!loaded && !offline && <Skeleton label="Loading your deliveries" blocks={1} className="px-0" block="h-32" />}
 
         {offer && (
           <section aria-label="New delivery" className="card animate-enter space-y-4 border-live/40 p-4">
@@ -147,7 +157,7 @@ export function Rider(props: {
         {trip && (
           <section aria-label="Current delivery" className="card space-y-3 p-4">
             <p className="text-zinc-400">
-              Order <span className="num">#{shortId(trip.id)}</span>, {money(trip.total)}, already paid
+              Order <OrderId id={trip.id} />, {money(trip.total)}, already paid
             </p>
             <h2 className="text-lg font-semibold text-white">
               {trip.status === "READY" ? `Collect from ${kitchen?.name ?? "the restaurant"}` : `Deliver to ${trip.delivery_address}`}
@@ -174,7 +184,7 @@ export function Rider(props: {
             {trips.length > 1 && <p className="text-zinc-400">{trips.length - 1} more after this one.</p>}
           </section>
         )}
-        {online && !offer && !trip && (
+        {loaded && online && !offer && !trip && (
           <div className="grid place-items-center gap-2 rounded-xl border border-dashed border-white/10 p-8 text-zinc-400">
             <Bike size={28} aria-hidden /> Waiting for an order nearby
           </div>

@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
+import { Check, Copy, RefreshCw } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { StreamState } from "../hooks";
+import { shortId } from "../lib";
 
 const TONES = {
   live: "bg-live/15 text-live border-live/30",
@@ -63,6 +65,79 @@ export function Button({
       className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${look} ${className}`}
       {...props}
     />
+  );
+}
+
+/** The short order id; pressing it copies the full one. */
+export function OrderId({ id }: { id: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (state !== "copied") return;
+    const timer = setTimeout(() => setState("idle"), 1500);
+    return () => clearTimeout(timer);
+  }, [state]);
+  // Browsers refuse the clipboard on plain http; then show the id so it can be selected.
+  if (state === "failed") return <code className="num break-all select-all">{id}</code>;
+  return (
+    <button
+      type="button"
+      title={`Copy order ID ${id}`}
+      aria-label={state === "copied" ? "Order ID copied" : `Copy order ID ${shortId(id)}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(id);
+          setState("copied");
+        } catch {
+          setState("failed");
+        }
+      }}
+      className="num inline-flex items-center gap-1 rounded text-zinc-200 hover:text-white"
+    >
+      #{shortId(id)}
+      {state === "copied" ? (
+        <Check size={12} className="text-live" aria-hidden />
+      ) : (
+        <Copy size={12} className="text-zinc-400" aria-hidden />
+      )}
+    </button>
+  );
+}
+
+export function RefreshButton({ onClick }: { onClick: () => void }) {
+  const [turns, setTurns] = useState(0);
+  return (
+    <Button
+      className="px-2.5 py-1.5 text-xs"
+      aria-label="Refresh"
+      onClick={() => {
+        setTurns((n) => n + 1);
+        onClick();
+      }}
+    >
+      <RefreshCw
+        size={14}
+        aria-hidden
+        style={{ transform: `rotate(${turns * 360}deg)`, transition: "transform .6s" }}
+      />
+      <span className="max-lg:hidden">Refresh</span>
+    </Button>
+  );
+}
+
+/** Placeholder blocks in the shape of what is loading. */
+export function Skeleton({ label, blocks = 3, className = "", block = "h-20" }: {
+  label: string;
+  blocks?: number;
+  className?: string;
+  block?: string;
+}) {
+  return (
+    <div role="status" className={`p-4 ${className}`}>
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: blocks }, (_, i) => (
+        <div key={i} className={`animate-pulse rounded-xl bg-white/5 ${block}`} />
+      ))}
+    </div>
   );
 }
 

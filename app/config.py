@@ -3,11 +3,12 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-jwt-secret-change-me-0123456789"
 TEST_WEBHOOK_SECRET = "whsec_aiopen_r2_test"
+LOCAL_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 
 class Settings(BaseSettings):
@@ -16,12 +17,18 @@ class Settings(BaseSettings):
     app_env: Literal["development", "test", "grading", "production"] = "development"
     log_level: str = "INFO"
 
+    # Hosting providers hand out plain postgres:// URLs with libpq options; those work too.
     database_url: str = "postgresql+asyncpg://tomato:tomato@localhost:5432/tomato"
     db_pool_size: int = 20
     db_max_overflow: int = 10
     # Set when connecting through PgBouncer in transaction-pooling mode.
     db_pgbouncer: bool = False
     redis_url: str = "redis://localhost:6379/0"
+    redis_max_connections: int = 200  # per client; callers wait for a free one
+
+    # Run the background workers inside the API process: one small container does everything.
+    # Only with a single API process; otherwise run them separately.
+    workers_in_api: bool = False
 
     jwt_secret: str = DEV_JWT_SECRET
     jwt_ttl_seconds: int = 12 * 3600
@@ -32,8 +39,8 @@ class Settings(BaseSettings):
 
     eval_enabled: bool = False
     docs_enabled: bool = True
-    # Comma-separated allowlist.
-    cors_origins: str = "http://localhost:3000"
+    # Comma-separated. The local dashboard is always allowed outside production.
+    cors_origins: str = ""
     max_body_bytes: int = 64 * 1024
 
     rate_limit_per_minute: int = 600
@@ -70,7 +77,17 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        origins = [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+        local = [] if self.app_env == "production" else LOCAL_ORIGINS
+        return ["*"] if "*" in origins else [*dict.fromkeys([*local, *origins])]
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_asyncpg(cls, url: str) -> str:
+        scheme, _, rest = url.partition("://")
+        if scheme in ("postgres", "postgresql"):
+            url = f"postgresql+asyncpg://{rest}"
+        return url.replace("sslmode=", "ssl=")
 
     @model_validator(mode="after")
     def _refuse_unsafe_deployments(self) -> "Settings":

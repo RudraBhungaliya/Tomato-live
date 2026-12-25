@@ -1,0 +1,62 @@
+# Render blueprint for a grading deployment. EVAL_ENABLED hands out admin tokens to anyone with
+# the URL, so delete the deployment when judging ends.
+#
+# Everything is on free plans. A free API sleeps after 15 idle minutes and takes about a minute to
+# wake, and dispatch sleeps with it. Set `plan: 0.5c-512mb` on tomato-live-api to keep it awake.
+services:
+  - type: web
+    name: tomato-live-api
+    runtime: docker
+    plan: free
+    dockerCommand: sh start.sh  # migrations, then the API with all workers inside
+    healthCheckPath: /health/ready
+    envVars:
+      - key: APP_ENV
+        value: grading
+      - key: EVAL_ENABLED
+        value: "true"
+      - key: WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: JWT_SECRET
+        generateValue: true  # 44 characters
+      - key: DATABASE_URL
+        fromDatabase: { name: tomato-live-db, property: connectionString }
+      - key: REDIS_URL
+        fromService: { name: tomato-live-redis, type: keyvalue, property: connectionString }
+      - key: WORKERS_IN_API
+        value: "true"
+      - key: DB_POOL_SIZE
+        value: "10"
+      - key: REDIS_MAX_CONNECTIONS
+        value: "20"  # per client, and the free plan allows 50 in all
+      - key: CORS_ORIGINS
+        value: "*"  # tokens travel in headers, never in cookies
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"  # only Render's proxy can reach the container
+
+  - type: keyvalue
+    name: tomato-live-redis
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: []  # private network only
+
+  - type: web
+    name: tomato-live-web
+    runtime: static
+    rootDir: web
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_URL
+        fromService: { name: tomato-live-api, type: web, envVarKey: RENDER_EXTERNAL_URL }
+    headers:
+      - { path: /*, name: X-Content-Type-Options, value: nosniff }
+      - { path: /*, name: X-Frame-Options, value: DENY }
+
+databases:
+  - name: tomato-live-db
+    plan: free  # expires after 30 days
+    postgresMajorVersion: "16"
+    ipAllowList: []

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, message, post } from "../api";
 import { CityMap, FitTo, PlaceMarker, type Point, RiderMarker, Route } from "../components/CityMap";
 import { Support } from "../components/Support";
-import { Badge, Button, Empty, Notice, StreamPill, type Tone } from "../components/ui";
+import { Badge, Button, Empty, Notice, OrderId, Skeleton, StreamPill, type Tone } from "../components/ui";
 import { useNow, usePoll, useStream } from "../hooks";
 import {
   STEPS,
@@ -123,8 +123,8 @@ function EtaCard({ order, ping }: { order: Order; ping: { at: number; data: Loca
   );
 }
 
-function Tracked(props: { orderId: string; token: string; restaurants: Restaurant[] }) {
-  const { orderId, token } = props;
+function Tracked(props: { orderId: string; token: string; restaurants: Restaurant[]; refreshes: number }) {
+  const { orderId, token, refreshes } = props;
   const [order, setOrder] = useState<Order | null>(null);
   const [events, setEvents] = useState<OrderEvent[]>([]);
   const [ping, setPing] = useState<{ at: number; data: Location } | null>(null);
@@ -143,7 +143,7 @@ function Tracked(props: { orderId: string; token: string; restaurants: Restauran
       setError(e instanceof ApiError && e.status === 403 ? "This account cannot see that order" : message(e));
     }
   }, [orderId, token]);
-  useEffect(() => void refresh(), [refresh]);
+  useEffect(() => void refresh(), [refresh, refreshes]);
 
   const state = useStream(`/api/orders/${orderId}/track`, token, {
     snapshot: (o: Order) => setOrder(o),
@@ -153,7 +153,7 @@ function Tracked(props: { orderId: string; token: string; restaurants: Restauran
   });
 
   if (error && !order) return <div className="p-4"><Notice tone="tomato">{error}</Notice></div>;
-  if (!order) return <Empty title="Loading the order" />;
+  if (!order) return <Skeleton label="Loading the order" className="space-y-4" block="h-32" />;
 
   const kitchen = props.restaurants.find((r) => r.id === order.restaurant_id);
   const from: Point | null = kitchen ? [kitchen.lat, kitchen.lng] : null;
@@ -171,7 +171,7 @@ function Tracked(props: { orderId: string; token: string; restaurants: Restauran
               {headline(order)}
             </h2>
             <p className="mt-1 text-zinc-400">
-              {kitchen?.name ?? "Order"}, <span className="num">#{shortId(order.id)}</span>,{" "}
+              {kitchen?.name ?? "Order"}, <OrderId id={order.id} />,{" "}
               {order.items.map((i) => `${i.quantity} x ${i.name}`).join(", ")},{" "}
               <span className="num">{money(order.total)}</span>
             </p>
@@ -181,6 +181,7 @@ function Tracked(props: { orderId: string; token: string; restaurants: Restauran
             <StreamPill state={state} />
           </div>
         </div>
+        {error && <Notice tone="tomato">{error}. This may be out of date.</Notice>}
         <Stepper order={order} events={events} />
         <Cancel order={order} token={token} onDone={refresh} />
       </div>
@@ -243,6 +244,7 @@ export function Track(props: {
   admin?: Actor;
   /** In the demo everyone shares one customer account; these ids were ordered in this browser. */
   mine: string[] | null;
+  refreshes: number;
   restaurants: Restaurant[];
   orderId: string | null;
   onSelect: (id: string) => void;
@@ -266,7 +268,7 @@ export function Track(props: {
       }
     },
     3000,
-    viewer.token,
+    `${viewer.token}${props.refreshes}`,
   );
 
   const yours = orders?.filter((o) => !mine || mine.includes(o.id)) ?? [];
@@ -292,12 +294,15 @@ export function Track(props: {
             <Notice tone="tomato">{error}</Notice>
           </div>
         )}
+        {!orders && !error && (
+          <Skeleton label="Loading your orders" className="space-y-2" block="h-10" />
+        )}
         <OrderList title="Your orders" orders={yours} {...list} />
         <OrderList title="Other live orders in this demo" orders={others} {...list} />
       </section>
       <section className="min-h-[36rem] min-w-0 flex-1 lg:min-h-0">
         {orderId ? (
-          <Tracked key={orderId} orderId={orderId} token={token} restaurants={restaurants} />
+          <Tracked key={orderId} orderId={orderId} token={token} restaurants={restaurants} refreshes={props.refreshes} />
         ) : orders ? (
           <Empty title="No orders yet">
             <a
@@ -308,7 +313,7 @@ export function Track(props: {
             </a>
           </Empty>
         ) : (
-          !error && <Empty title="Loading your orders" />
+          !error && <Skeleton label="Loading your orders" className="space-y-4" block="h-32" />
         )}
       </section>
       {orderId && <Support key={`s${orderId}`} orderId={orderId} token={token} />}

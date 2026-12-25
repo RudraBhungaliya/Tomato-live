@@ -67,7 +67,36 @@ jobs:
         run: docker compose up --build --wait --wait-timeout 180 api outbox_relay dispatch_worker offer_reaper location_flusher web
       - name: Check the evaluation contract over HTTP
         run: docker compose run --rm simulator python scripts/check_contract.py
+      - name: Use the dashboard in a real browser
+        run: node scripts/check_dashboard.mjs
       - name: Simulate traffic and check for double assignment
         run: docker compose run --rm simulator python scripts/simulator.py --orders 60 --riders 30
       - if: failure()
         run: docker compose logs --tail 100
+
+  # What render.yaml deploys: the default image stage, everything in one small container.
+  one-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t tomato-one . && docker compose up --wait postgres redis
+      - name: Start it with the free plan's limits
+        run: |
+          docker run -d --name one --network tomato-live_default --memory 512m --cpus 0.1 \
+            -e PORT=10000 -e APP_ENV=grading -e EVAL_ENABLED=true -e WORKERS_IN_API=true \
+            -e WEBHOOK_SECRET=whsec_aiopen_r2_test -e JWT_SECRET="$(openssl rand -base64 32)" \
+            -e DATABASE_URL=postgresql://tomato:tomato@postgres:5432/tomato \
+            -e REDIS_URL=redis://redis:6379/0 -e DB_POOL_SIZE=10 -e REDIS_MAX_CONNECTIONS=20 \
+            -e CORS_ORIGINS='*' -e FORWARDED_ALLOW_IPS='*' tomato-one sh start.sh
+          ready="import urllib.request as u; u.urlopen('http://127.0.0.1:10000/health/ready')"
+          for _ in $(seq 100); do
+            docker exec one python -c "$ready" 2>/dev/null && exit 0
+            sleep 3
+          done
+          exit 1
+      - name: Check the evaluation contract over HTTP
+        run: docker compose run --rm --no-deps -e BASE_URL=http://one:10000 simulator python scripts/check_contract.py
+      - run: docker stats --no-stream one && docker stop one && docker inspect -f 'exit code {{.State.ExitCode}}' one
+      - if: failure()
+        run: docker logs --tail 100 one

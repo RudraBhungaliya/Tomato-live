@@ -4,6 +4,7 @@
 !scripts
 !tests
 !alembic.ini
+!start.sh
 !pyproject.toml
 !requirements*.txt
 **/__pycache__

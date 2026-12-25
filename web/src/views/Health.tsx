@@ -1,7 +1,7 @@
 import { ArrowRight, ExternalLink } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { API_URL } from "../api";
-import { Badge, Empty, type Tone } from "../components/ui";
+import { Badge, Notice, Skeleton, type Tone } from "../components/ui";
 import { usePoll } from "../hooks";
 import type { Overview } from "../types";
 
@@ -30,7 +30,7 @@ const STAGES = [
   ["Reaper", "Expires offers and starts the next round"],
 ];
 
-export function Health({ overview }: { overview: Overview | null }) {
+export function Health({ overview, refreshes }: { overview: Overview | null; refreshes: number }) {
   const [ready, setReady] = useState<Ready | null>(null);
   const [reachable, setReachable] = useState(true);
   usePoll(
@@ -44,10 +44,16 @@ export function Health({ overview }: { overview: Overview | null }) {
       }
     },
     4000,
-    "ready",
+    refreshes,
   );
 
-  if (!overview) return <Empty title="Waiting for the first update" />;
+  const lost = <Notice tone="tomato">Cannot reach the server. Trying again every 4 seconds.</Notice>;
+  if (!overview)
+    return reachable ? (
+      <Skeleton label="Waiting for the first update" blocks={6} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" />
+    ) : (
+      <div className="p-4">{lost}</div>
+    );
   const { system } = overview;
   const check = (value?: string): [Tone, string] =>
     !reachable ? ["tomato", "Unknown"] : value === "ok" ? ["live", "OK"] : ["tomato", value ?? "Checking"];
@@ -57,6 +63,7 @@ export function Health({ overview }: { overview: Overview | null }) {
 
   return (
     <div className="h-full space-y-6 overflow-y-auto p-4">
+      {!reachable && lost}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <Card title="Postgres" tone={pgTone} state={pgState}>
           Orders, offers, payments and the audit log.

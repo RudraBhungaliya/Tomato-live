@@ -53,30 +53,24 @@ class Actors(BaseModel):
 
 
 @router.post("/actors")
-async def create_actors(
-    body: EvalActorsIn | None = None, riders: int | None = Query(None, ge=1, le=500)
-) -> Actors:
-    """Without `near` and `rider_capacity` the same accounts are returned every time.
+async def create_actors(body: EvalActorsIn | None = None) -> Actors:
+    """New accounts on every call, so no earlier run can hold up their riders.
 
-    With either, every call makes new accounts, so no earlier run can hold up their riders.
     `near` places the restaurants and riders around that point; riders are online for 60 seconds
     from then, like after any location ping.
     """
     asked = body or EvalActorsIn()
-    if riders and "riders" not in asked.model_fields_set:
-        asked.riders = riders
-    counts = asked.riders, asked.restaurants, asked.customers
-    if asked.near or asked.rider_capacity:
-        near = (asked.near.lat, asked.near.lng) if asked.near else None
-        found = await new_actors(*counts, near, asked.rider_capacity or 2)
-    else:
-        found = await eval_actors(*counts)
+    near = (asked.near.lat, asked.near.lng) if asked.near else None
+    found = await new_actors(
+        asked.riders, asked.restaurants, asked.customers, near, asked.rider_capacity
+    )
     return Actors.model_validate(found, from_attributes=True)
 
 
-@router.get("/actors", include_in_schema=False)
-async def get_actors(riders: int = Query(5, ge=1, le=500)) -> Actors:
-    return await create_actors(None, riders)
+@router.get("/actors")
+async def demo_actors(riders: int = Query(5, ge=1, le=500)) -> Actors:
+    """The shared cast of the dashboard and the simulator: the same accounts every time."""
+    return Actors.model_validate(await eval_actors(riders), from_attributes=True)
 
 
 @router.post("/orders/{order_id}/pay")

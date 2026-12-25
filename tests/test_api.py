@@ -6,6 +6,7 @@ import pytest
 from redis.asyncio import Redis
 
 from app import ratelimit
+from app.config import LOCAL_ORIGINS, Settings
 from app.main import app, create_app
 from app.services.dispatch import dispatch_order
 from tests.helpers import World, auth
@@ -180,10 +181,14 @@ async def test_eval_actors_honours_the_requested_counts(client):
     assert seen.status_code == 200
 
 
-async def test_eval_actors_defaults(client):
-    body = (await client.post("/api/eval/actors")).json()
-    assert [len(body[k]) for k in ("riders", "restaurants", "customers")] == [5, 5, 2]
-    assert len((await client.post("/api/eval/actors?riders=9")).json()["riders"]) == 9
+async def test_eval_actors_are_new_on_every_post_and_shared_on_get(client):
+    async def rider_ids(method):
+        body = (await client.request(method, "/api/eval/actors")).json()
+        assert len(body["riders"]) == 5
+        return {rider["id"] for rider in body["riders"]}
+
+    assert not await rider_ids("POST") & await rider_ids("POST")
+    assert await rider_ids("GET") == await rider_ids("GET")
 
 
 async def test_eval_actors_near_a_point_are_new_and_ready_for_dispatch(client):
@@ -213,3 +218,35 @@ async def test_eval_actors_near_a_point_are_new_and_ready_for_dispatch(client):
 async def test_eval_actors_rejects_what_it_does_not_understand(client):
     for bad in ({"rider": 5}, {"near": {"lat": 1}}, {"rider_capacity": 0}):
         assert (await client.post("/api/eval/actors", json=bad)).status_code == 422
+
+
+async def test_root_describes_the_service(client):
+    links = (await client.get("/")).json()["links"]
+    for path in links.values():
+        assert (await client.get(path)).status_code == 200
+
+
+async def test_browsers_can_read_errors(client, monkeypatch):
+    def broken():
+        raise RuntimeError
+
+    monkeypatch.setattr("app.routes.overview.get_settings", broken)
+    for origin in ("http://localhost:3000", "http://127.0.0.1:3000"):
+        response = await client.get("/api/ops/config", headers={"Origin": origin})
+        assert response.status_code == 500
+        assert response.json()["error"]["code"] == "INTERNAL_ERROR"
+        assert response.headers["access-control-allow-origin"] == origin
+    refused = await client.get("/health/live", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in refused.headers
+
+
+def test_settings_accept_what_hosting_providers_provide():
+    s = Settings(
+        app_env="grading",
+        jwt_secret="x" * 44,
+        database_url="postgresql://u:p@db:5432/tomato?sslmode=require",
+        cors_origins="https://tomato.example/",
+    )
+    assert s.database_url == "postgresql+asyncpg://u:p@db:5432/tomato?ssl=require"
+    assert s.cors_origin_list == [*LOCAL_ORIGINS, "https://tomato.example"]
+    assert Settings(cors_origins="*").cors_origin_list == ["*"]
