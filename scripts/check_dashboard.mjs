@@ -171,8 +171,8 @@ async function operations() {
     const found = await page.js(`Boolean(document.querySelector("[aria-label=Refresh]"))`);
     if (!found) page.check(`${view} has a refresh button`, false);
   }
-  // Chrome logs every 409; the refused late accept is one on purpose.
-  return page.problems.filter((p) => !/409 \(Conflict\).*\/accept/.test(p));
+  // Chrome logs every 409; the refused late accept is one on purpose. HTTP/2 has no reason phrase.
+  return page.problems.filter((p) => !/409 \((Conflict)?\).*\/accept/.test(p));
 }
 
 for (let i = 0; i < 100; i++) {
