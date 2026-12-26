@@ -1,13 +1,13 @@
 # Render blueprint for a grading deployment. EVAL_ENABLED hands out admin tokens to anyone with
 # the URL, so delete the deployment when judging ends.
 #
-# The API is on a paid plan. A free one sleeps after 15 idle minutes and takes about a minute to
-# wake, and dispatch sleeps with it. Everything else is on free plans.
+# Everything is on free plans. A free API sleeps after 15 idle minutes and takes about a minute to
+# wake, and dispatch sleeps with it. Set `plan: 0.5c-512mb` on tomato-live-api to keep it awake.
 services:
   - type: web
     name: tomato-live-api
     runtime: docker
-    plan: 0.5c-512mb
+    plan: free
     dockerCommand: sh start.sh  # migrations, then the API with all workers inside
     healthCheckPath: /health/ready
     envVars:
