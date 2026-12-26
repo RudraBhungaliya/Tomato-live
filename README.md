@@ -8,13 +8,15 @@ Every order that reaches `READY` is guaranteed to be dispatched — even if Redi
 
 ## Links
 
-| Surface | Local URL | Hosted (Render blueprint) |
+| Surface | Local URL | Live (Render) |
 |---|---|---|
-| **Dashboard UI** | http://127.0.0.1:3000 | `https://YOUR-WEB.onrender.com` |
-| **API Base** | http://127.0.0.1:8000 | `https://YOUR-API.onrender.com` |
-| **Swagger / OpenAPI** | http://127.0.0.1:8000/docs | `https://YOUR-API.onrender.com/docs` |
-| **Health (readiness)** | http://127.0.0.1:8000/health/ready | `https://YOUR-API.onrender.com/health/ready` |
-| **Metrics (Prometheus)** | http://127.0.0.1:8000/metrics | `https://YOUR-API.onrender.com/metrics` |
+| **Dashboard UI** | http://127.0.0.1:3000 | https://tomato-live-web.onrender.com |
+| **API Base** | http://127.0.0.1:8000 | https://tomato-live-api-8za6.onrender.com |
+| **Swagger / OpenAPI** | http://127.0.0.1:8000/docs | https://tomato-live-api-8za6.onrender.com/docs |
+| **Health (readiness)** | http://127.0.0.1:8000/health/ready | https://tomato-live-api-8za6.onrender.com/health/ready |
+| **Metrics (Prometheus)** | http://127.0.0.1:8000/metrics | https://tomato-live-api-8za6.onrender.com/metrics |
+
+The live API is on a free plan and sleeps after 15 idle minutes, so the first request can take about a minute.
 
 Deploy your own grading instance in one click using [`render.yaml`](render.yaml):  
 `https://render.com/deploy?repo=https://github.com/RudraBhungaliya/Tomato-live`
