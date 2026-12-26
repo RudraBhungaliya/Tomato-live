@@ -31,12 +31,12 @@ function Ticket(props: { order: Order; place?: string; now: number; act: (status
     <li className="card animate-enter space-y-3 p-4">
       <div className="flex items-baseline justify-between gap-2">
         <OrderId id={order.id} />
-        <span className="flex items-center gap-1 text-xs text-zinc-400">
+        <span className="flex items-center gap-1 text-xs text-muted">
           <Clock size={12} aria-hidden /> {waited(order.created_at, props.now)}
         </span>
       </div>
-      {props.place && <p className="text-xs text-zinc-400">{props.place}</p>}
-      <ul className="text-base text-zinc-100">
+      {props.place && <p className="text-xs text-muted">{props.place}</p>}
+      <ul className="text-base text-ink">
         {order.items.map((item) => (
           <li key={item.name}>
             <span className="num text-tomato">{item.quantity} x</span> {item.name}
@@ -141,8 +141,8 @@ export function Kitchen(props: {
           const list = orders.filter((o) => statuses.includes(o.status));
           return (
             <section key={title} aria-label={title}>
-              <h2 className="font-display mb-3 flex items-center gap-2 text-sm font-medium text-white">
-                {title} <span className="num text-zinc-400">{list.length}</span>
+              <h2 className="font-display mb-3 flex items-center gap-2 text-lg font-medium text-ink">
+                {title} <span className="num text-muted">{list.length}</span>
               </h2>
               <ul className="space-y-3">
                 {list.slice(0, SHOWN).map((order) => (
@@ -155,9 +155,9 @@ export function Kitchen(props: {
                   />
                 ))}
               </ul>
-              {list.length > SHOWN && <p className="mt-3 text-zinc-400">And {list.length - SHOWN} more</p>}
+              {list.length > SHOWN && <p className="mt-3 text-muted">And {list.length - SHOWN} more</p>}
               {list.length === 0 && (
-                <p className="rounded-2xl border border-dashed border-white/15 bg-white/[.03] p-8 text-center text-zinc-400">{hint}</p>
+                <p className="rounded-2xl border border-dashed border-ink/15 bg-ink/[.03] p-8 text-center text-muted">{hint}</p>
               )}
             </section>
           );

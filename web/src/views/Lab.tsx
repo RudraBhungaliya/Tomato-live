@@ -126,8 +126,8 @@ function TimeoutLab(props: {
   return (
     <section className="card flex flex-col gap-4 p-5">
       <div>
-        <h2 className="font-display text-base font-medium text-white">Offer timeout</h2>
-        <p className="mt-1 text-zinc-400">
+        <h2 className="font-display text-xl font-medium text-ink">Offer timeout</h2>
+        <p className="mt-1 text-muted">
           Each round asks the three nearest riders. Accept in time, or let it run out and watch the
           next three get asked.
         </p>
@@ -146,17 +146,17 @@ function TimeoutLab(props: {
         {orderId && order && !["CANCELLED", "DELIVERED", "PICKED_UP"].includes(order.status) && (
           <Button disabled={busy} onClick={cancel}>Cancel order</Button>
         )}
-        <span role="status" className="text-zinc-400">{step}</span>
+        <span role="status" className="text-muted">{step}</span>
       </div>
 
       {orderId && (
-        <div className="flex flex-wrap items-center gap-6 rounded-xl border border-white/10 bg-black/30 p-5">
+        <div className="flex flex-wrap items-center gap-6 rounded-xl border border-ink/10 bg-ink/[.03] p-5">
           <Ring left={settled ? 0 : left} total={total} />
           <div className="min-w-52 flex-1 space-y-3">
             {offer && rider ? (
               <>
-                <p className="text-zinc-300">
-                  Offer to <strong className="font-medium text-white">{names.get(rider.id)}</strong>,{" "}
+                <p className="text-soft">
+                  Offer to <strong className="font-medium text-ink">{names.get(rider.id)}</strong>,{" "}
                   <span className="num">{offer.distance_m}</span> m from {offer.restaurant.name}
                 </p>
                 {asked.length > 1 && (
@@ -183,7 +183,7 @@ function TimeoutLab(props: {
                 </div>
               </>
             ) : (
-              <p className="text-zinc-400">Looking for riders nearby</p>
+              <p className="text-muted">Looking for riders nearby</p>
             )}
           </div>
         </div>
@@ -196,7 +196,7 @@ function TimeoutLab(props: {
             {result.text}
           </Notice>
           {result.body != null && (
-            <pre className="num overflow-auto rounded-lg border border-white/10 bg-black/30 p-3 text-xs text-zinc-400">
+            <pre className="font-mono overflow-auto rounded-lg border border-ink/10 bg-ink/[.03] p-3 text-xs text-muted">
               {JSON.stringify(result.body, null, 2)}
             </pre>
           )}
@@ -206,15 +206,15 @@ function TimeoutLab(props: {
       {lost && <Notice tone="tomato">{lost}. Trying again every second.</Notice>}
 
       {story.length > 0 && (
-        <ol aria-label="Dispatch history" className="space-y-2 border-t border-white/10 pt-4">
+        <ol aria-label="Dispatch history" className="space-y-2 border-t border-ink/10 pt-4">
           {story.map((event) => {
             const { label, tone, detail } = describeEvent(event);
             return (
               <li key={event.id} className="flex animate-enter items-baseline gap-3">
                 <i className={`size-2 shrink-0 rounded-full ${DOTS[tone]}`} />
-                <span className="num text-xs text-zinc-400">{clock(event.created_at)}</span>
-                <span className="text-zinc-100">{label}</span>
-                <span className="truncate text-zinc-400">{detail}</span>
+                <span className="num text-xs text-muted">{clock(event.created_at)}</span>
+                <span className="text-ink">{label}</span>
+                <span className="truncate text-muted">{detail}</span>
               </li>
             );
           })}
@@ -247,8 +247,8 @@ function RaceLab() {
   return (
     <section className="card flex flex-col gap-4 self-start p-5">
       <div>
-        <h2 className="font-display text-base font-medium text-white">20-rider race</h2>
-        <p className="mt-1 text-zinc-400">
+        <h2 className="font-display text-xl font-medium text-ink">20-rider race</h2>
+        <p className="mt-1 text-muted">
           One order is offered to 20 riders and all of them call the accept endpoint at the same
           moment.
         </p>
@@ -268,7 +268,7 @@ function RaceLab() {
                 style={{ animationDelay: `${i * 25}ms`, animationFillMode: "backwards" }}
                 className={`num grid h-12 animate-enter place-items-center rounded-md text-xs ${
                   racer.status === 200
-                    ? "bg-live font-semibold text-black shadow-[0_0_24px_var(--color-live)]"
+                    ? "bg-live font-semibold text-cream"
                     : "border border-tomato/30 bg-tomato/10 text-tomato"
                 }`}
               >
@@ -279,25 +279,25 @@ function RaceLab() {
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-lg border border-live/30 bg-live/10 p-3">
               <p className="num text-4xl font-semibold text-live">{result.winners}</p>
-              <p className="text-zinc-300">winner, 200 OK</p>
+              <p className="text-soft">winner, 200 OK</p>
             </div>
             <div className="rounded-lg border border-tomato/30 bg-tomato/10 p-3">
               <p className="num text-4xl font-semibold text-tomato">{result.blocked}</p>
-              <p className="text-zinc-300">blocked, 409 Conflict</p>
+              <p className="text-soft">blocked, 409 Conflict</p>
             </div>
           </div>
-          <p className="flex items-center gap-2 text-zinc-200">
+          <p className="flex items-center gap-2 text-ink">
             <Trophy size={16} className="shrink-0 text-live" aria-hidden />
             {winner.rider.replace("Race ", "")} won. All {result.racers.length} answered within{" "}
             {Math.ceil(result.total_ms)} ms.
           </p>
-          <p className="text-zinc-400">
+          <p className="text-muted">
             Accepted offers in Postgres for this order:{" "}
             <Badge tone={result.accepted_rows_in_database === 1 ? "live" : "tomato"}>
               <span className="num">{result.accepted_rows_in_database}</span>
             </Badge>
           </p>
-          <p className="text-xs text-zinc-400">
+          <p className="text-xs text-muted">
             The API sends the 20 requests to itself, because a browser would queue all but six.
           </p>
         </div>

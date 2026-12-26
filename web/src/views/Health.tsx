@@ -14,10 +14,10 @@ function Card(props: { title: string; tone: Tone; state: string; children: React
   return (
     <div className="card p-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-medium text-white">{props.title}</h3>
+        <h3 className="font-medium text-ink">{props.title}</h3>
         <Badge tone={props.tone}>{props.state}</Badge>
       </div>
-      <p className="mt-2 text-zinc-400">{props.children}</p>
+      <p className="mt-2 text-muted">{props.children}</p>
     </div>
   );
 }
@@ -90,17 +90,17 @@ export function Health({ overview, refreshes }: { overview: Overview | null; ref
       </div>
 
       <section className="card p-4">
-        <h2 className="font-display text-sm font-medium text-white">How an order finds a rider</h2>
+        <h2 className="font-display text-lg font-medium text-ink">How an order finds a rider</h2>
         <ol className="mt-3 flex flex-col gap-2 lg:flex-row lg:items-stretch">
           {STAGES.map(([name, text], i) => (
             <li key={name} className="flex flex-1 items-center gap-2 max-lg:flex-col max-lg:items-stretch">
-              <div className="h-full flex-1 rounded-xl border border-white/10 bg-black/30 p-3">
-                <span className="num sunrise mb-2 grid size-7 place-items-center rounded-full text-xs font-semibold text-black">{i + 1}</span>
-                <p className="text-zinc-100">{name}</p>
-                <p className="mt-1 text-xs text-zinc-400">{text}</p>
+              <div className="h-full flex-1 rounded-xl border border-ink/10 bg-ink/[.03] p-3">
+                <span className="num bg-tomato mb-2 grid size-7 place-items-center rounded-full text-xs font-semibold text-cream">{i + 1}</span>
+                <p className="text-ink">{name}</p>
+                <p className="mt-1 text-xs text-muted">{text}</p>
               </div>
               {i < STAGES.length - 1 && (
-                <ArrowRight size={14} className="shrink-0 text-zinc-500 max-lg:mx-auto max-lg:rotate-90" aria-hidden />
+                <ArrowRight size={14} className="shrink-0 text-faint max-lg:mx-auto max-lg:rotate-90" aria-hidden />
               )}
             </li>
           ))}
@@ -118,7 +118,7 @@ export function Health({ overview, refreshes }: { overview: Overview | null; ref
             href={API_URL + path}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 hover:bg-white/10"
+            className="inline-flex items-center gap-2 rounded-lg border border-ink/10 bg-ink/5 px-3 py-2 hover:bg-ink/10"
           >
             {label} <ExternalLink size={14} aria-hidden />
           </a>

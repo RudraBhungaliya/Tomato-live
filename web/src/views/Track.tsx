@@ -2,7 +2,7 @@ import { Bike, Check, ChefHat, type LucideIcon, PackageCheck, PartyPopper, Recei
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, message, post } from "../api";
 import { CityMap, FitTo, PlaceMarker, type Point, RiderMarker, Route } from "../components/CityMap";
-import { Supernova } from "../components/Cosmos";
+import { Leaves } from "../components/Countryside";
 import { Support } from "../components/Support";
 import { Badge, Button, Empty, Notice, OrderId, Skeleton, StreamPill, type Tone } from "../components/ui";
 import { useNow, usePoll, useStream } from "../hooks";
@@ -42,22 +42,22 @@ function Stepper({ order, events }: { order: Order; events: OrderEvent[] }) {
         const at = events.findLast((e) => e.type === step.event)?.created_at;
         const Icon = STEP_ICONS[i]!;
         const dot = cancelled && here
-          ? "border-tomato bg-tomato text-black"
+          ? "border-tomato bg-tomato text-cream"
           : done
-            ? "border-live bg-live text-black"
+            ? "border-live bg-live text-cream"
             : here
               ? "animate-beat border-busy bg-panel text-busy scale-110"
-              : "border-white/15 bg-panel text-zinc-500";
+              : "border-ink/15 bg-panel text-faint";
         return (
           <li key={step.status} aria-current={here ? "step" : undefined} className="relative flex-1 text-center">
             {i > 0 && (
-              <i className={`absolute top-[17px] right-1/2 h-0.5 w-full transition-colors duration-700 ${i <= current ? "bg-live shadow-[0_0_10px_var(--color-live)]" : "bg-white/10"}`} />
+              <i className={`absolute top-[17px] right-1/2 h-0.5 w-full transition-colors duration-700 ${i <= current ? "bg-live" : "bg-ink/10"}`} />
             )}
             <span className={`relative mx-auto grid size-9 place-items-center rounded-full border-2 transition-all duration-500 ${dot}`}>
               {cancelled && here ? <X size={16} aria-hidden /> : done ? <Check size={16} strokeWidth={3} aria-hidden /> : <Icon size={16} aria-hidden />}
             </span>
-            <p className={`mt-1.5 text-xs ${i <= current ? "text-zinc-100" : "text-zinc-500"}`}>{step.label}</p>
-            <p className="num text-[11px] text-zinc-400">{i <= current && at ? clock(at) : " "}</p>
+            <p className={`mt-1.5 text-xs ${i <= current ? "text-ink" : "text-faint"}`}>{step.label}</p>
+            <p className="num text-[11px] text-muted">{i <= current && at ? clock(at) : " "}</p>
           </li>
         );
       })}
@@ -111,16 +111,16 @@ function EtaCard({ order, ping }: { order: Order; ping: { at: number; data: Loca
     value = duration(ping.data.eta_seconds - (now - ping.at) / 1000);
     note = order.status === "PICKED_UP" ? "Coming straight to you" : "Includes the stop at the restaurant";
   } else if (order.rider_id) note = "No drop-off coordinates on this order";
-  const fact = "flex justify-between gap-6 text-zinc-400";
+  const fact = "flex justify-between gap-6 text-muted";
   return (
     <div className="card pointer-events-auto w-60 p-4 backdrop-blur-md">
-      <p className="text-[11px] font-medium tracking-wide text-zinc-400">ARRIVING IN</p>
-      <p className="num sunrise-text text-5xl font-semibold">{value}</p>
-      <p className="text-xs text-zinc-400">{note}</p>
+      <p className="text-[11px] font-medium tracking-wide text-muted">ARRIVING IN</p>
+      <p className="num text-tomato text-5xl font-semibold">{value}</p>
+      <p className="text-xs text-muted">{note}</p>
       {ping && !isOver(order.status) && ping.data.distance_km !== null && (
-        <dl className="num mt-3 space-y-1 border-t border-white/10 pt-3 text-xs">
-          <div className={fact}><dt>Distance</dt><dd className="text-zinc-100">{ping.data.distance_km.toFixed(2)} km</dd></div>
-          <div className={fact}><dt>Speed</dt><dd className="text-zinc-100">{ping.data.speed_kmh?.toFixed(0)} km/h</dd></div>
+        <dl className="num mt-3 space-y-1 border-t border-ink/10 pt-3 text-xs">
+          <div className={fact}><dt>Distance</dt><dd className="text-ink">{ping.data.distance_km.toFixed(2)} km</dd></div>
+          <div className={fact}><dt>Speed</dt><dd className="text-ink">{ping.data.speed_kmh?.toFixed(0)} km/h</dd></div>
         </dl>
       )}
     </div>
@@ -178,14 +178,14 @@ function Tracked(props: { orderId: string; token: string; restaurants: Restauran
 
   return (
     <div className="relative flex h-full min-w-0 flex-col">
-      {arrived && <Supernova />}
-      <div className="space-y-4 border-b border-white/10 bg-base/40 p-4">
+      {arrived && <Leaves />}
+      <div className="space-y-4 border-b border-ink/10 bg-base/40 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg font-medium text-white md:text-xl" aria-live="polite">
+            <h2 className="font-display text-2xl font-medium text-ink md:text-xl" aria-live="polite">
               {headline(order)}
             </h2>
-            <p className="mt-1 text-zinc-400">
+            <p className="mt-1 text-muted">
               {kitchen?.name ?? "Order"}, <OrderId id={order.id} />,{" "}
               {order.items.map((i) => `${i.quantity} x ${i.name}`).join(", ")},{" "}
               <span className="num">{money(order.total)}</span>
@@ -203,7 +203,7 @@ function Tracked(props: { orderId: string; token: string; restaurants: Restauran
       <div className="relative min-h-72 flex-1">
         <CityMap zoom={14}>
           <FitTo points={frame} focus={`${order.id}${order.status}${rider !== null}`} />
-          {rider && route.length > 1 && <Route points={route} color="#ffb347" />}
+          {rider && route.length > 1 && <Route points={route} color="#b87314" />}
           {from && <PlaceMarker at={from} kind="kitchen" label={kitchen!.name} />}
           {home && <PlaceMarker at={home} kind="home" label={order.delivery_address} />}
           {rider && <RiderMarker at={rider} status="ON_DELIVERY" batched={order.is_batched} large>Your rider</RiderMarker>}
@@ -224,7 +224,7 @@ function OrderList(props: {
   if (props.orders.length === 0) return null;
   return (
     <>
-      <h2 className="px-4 pt-4 pb-2 text-xs text-zinc-400">{props.title}</h2>
+      <h2 className="px-4 pt-4 pb-2 text-xs text-muted">{props.title}</h2>
       <ul>
         {props.orders.map((order) => (
           <li key={order.id}>
@@ -232,13 +232,13 @@ function OrderList(props: {
               type="button"
               aria-current={order.id === props.selected}
               onClick={() => props.onSelect(order.id)}
-              className={`flex w-full items-center gap-2 px-4 py-2.5 text-left transition-colors ${order.id === props.selected ? "bg-white/10" : "hover:bg-white/5"}`}
+              className={`flex w-full items-center gap-2 px-4 py-2.5 text-left transition-colors ${order.id === props.selected ? "bg-ink/10" : "hover:bg-ink/5"}`}
             >
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-zinc-100">
+                <span className="block truncate text-ink">
                   {props.restaurants.find((r) => r.id === order.restaurant_id)?.name ?? "Order"}
                 </span>
-                <span className="num block text-xs text-zinc-400">
+                <span className="num block text-xs text-muted">
                   #{shortId(order.id)} {money(order.total)}
                 </span>
               </span>
@@ -302,7 +302,7 @@ export function Track(props: {
     <div className="flex h-full flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
       <section
         aria-label="Orders"
-        className="max-h-44 shrink-0 overflow-y-auto border-white/10 max-lg:border-b lg:max-h-none lg:w-64 lg:border-r"
+        className="max-h-44 shrink-0 overflow-y-auto border-ink/10 max-lg:border-b lg:max-h-none lg:w-64 lg:border-r"
       >
         {error && (
           <div className="p-3">
@@ -322,7 +322,7 @@ export function Track(props: {
           <Empty title="No orders yet">
             <a
               href="#order"
-              className="sunrise mt-3 inline-block rounded-xl px-4 py-2.5 font-medium text-black"
+              className="bg-tomato mt-3 inline-block rounded-xl px-4 py-2.5 font-medium text-cream"
             >
               Order food
             </a>

@@ -13,7 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, message } from "./api";
 import { Boundary } from "./components/Boundary";
-import { Cosmos, TomatoPlanet } from "./components/Cosmos";
+import { Landscape } from "./components/Countryside";
 import { SignIn } from "./components/SignIn";
 import { Badge, Button, Empty, Notice, RefreshButton, StreamPill } from "./components/ui";
 import { useDemoHelper } from "./helper";
@@ -67,18 +67,18 @@ const TOUR = [
 function Tour({ done }: { done: string[] }) {
   const seen = TOUR.filter((stop) => done.includes(stop.id)).length;
   return (
-    <section aria-label="Quick tour" className="card mt-auto hidden p-3 md:[@media(min-height:640px)]:block">
-      <h2 className="flex justify-between text-xs font-medium text-white">
-        Quick tour <span className="num text-zinc-400">{seen}/{TOUR.length}</span>
+    <section aria-label="Quick tour" className="mt-auto hidden rounded-xl border border-cream/20 p-3 md:[@media(min-height:640px)]:block">
+      <h2 className="font-display flex items-baseline justify-between text-lg">
+        Quick tour <span className="num font-sans text-xs text-cream/75">{seen}/{TOUR.length}</span>
       </h2>
-      <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10">
-        <div className="sunrise h-full rounded-full transition-[width] duration-700" style={{ width: `${(seen / TOUR.length) * 100}%` }} />
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-cream/15">
+        <div className="bg-brass h-full rounded-full transition-[width] duration-700" style={{ width: `${(seen / TOUR.length) * 100}%` }} />
       </div>
       <ol className="mt-2 -mx-1">
         {TOUR.map((stop, n) => (
           <li key={stop.id}>
-            <a href={`#${stop.id}`} className="flex items-center gap-2 rounded-lg px-1 py-1.5 text-xs text-zinc-300 transition-colors hover:text-white">
-              <span className={`num grid size-5 shrink-0 place-items-center rounded-full text-[10px] ${done.includes(stop.id) ? "bg-live text-black" : "bg-white/10 text-zinc-300"}`}>
+            <a href={`#${stop.id}`} className="flex items-center gap-2 rounded-lg px-1 py-1.5 text-[13px] text-cream/85 transition-colors hover:text-cream">
+              <span className={`num grid size-5 shrink-0 place-items-center rounded-full text-[10px] ${done.includes(stop.id) ? "bg-brass text-forest" : "bg-cream/15 text-cream"}`}>
                 {done.includes(stop.id) ? <Check size={11} strokeWidth={3} aria-label="Seen" /> : n + 1}
               </span>
               {stop.text}
@@ -93,10 +93,9 @@ function Tour({ done }: { done: string[] }) {
 function Waking({ slow }: { slow: boolean }) {
   return (
     <div role="status" className="grid h-full place-content-center justify-items-center gap-3 p-6 text-center">
-      <Cosmos calm={false} />
-      <TomatoPlanet className="w-72 max-w-full" />
-      <p className="font-display mt-4 text-xl font-medium text-white">Tomato Live</p>
-      <p className="h-10 max-w-xs text-zinc-400">
+      <Landscape className="scene h-64 w-[min(36rem,calc(100vw-3rem))] rounded-2xl" />
+      <p className="font-display mt-4 text-3xl font-medium text-ink">Tomato Live</p>
+      <p className="h-10 max-w-xs text-muted">
         {slow
           ? "The server is waking up. This can take a minute after a quiet spell."
           : "Getting things ready"}
@@ -209,23 +208,14 @@ export function App() {
   if (mode === "loading") return <Waking slow={slow} />;
   if (mode === "error")
     return (
-      <>
-        <Cosmos calm={false} />
-        <Empty title="We can't reach the kitchen">
-          <p className="mb-4">{error}.</p>
-          <Button primary onClick={start}>
-            Try again
-          </Button>
-        </Empty>
-      </>
+      <Empty title="We can't reach the kitchen">
+        <p className="mb-4">{error}.</p>
+        <Button primary onClick={start}>
+          Try again
+        </Button>
+      </Empty>
     );
-  if (mode === "sign-in" && !user)
-    return (
-      <>
-        <Cosmos calm={false} />
-        <SignIn onSignIn={setUser} />
-      </>
-    );
+  if (mode === "sign-in" && !user) return <SignIn onSignIn={setUser} />;
 
   const demo = actors !== null;
   const allowed = VIEWS.filter((v) => demo || v.role === user!.role);
@@ -244,16 +234,15 @@ export function App() {
 
   return (
     <div className="flex h-full flex-col-reverse md:flex-row">
-      <Cosmos calm={view.id === "tower" || view.id === "track" || view.id === "rider"} />
       <nav
         aria-label="Pages"
-        className="flex shrink-0 justify-around border-t border-white/10 bg-base/60 md:w-56 md:flex-col md:justify-start md:gap-1 md:border-t-0 md:border-r md:p-3"
+        className="flex shrink-0 justify-around bg-forest text-cream md:w-56 md:flex-col md:justify-start md:gap-1 md:p-3"
       >
         <a
           href="#order"
-          className="hidden items-center gap-2 px-2 pt-1 pb-5 font-display text-[15px] font-medium text-white md:flex"
+          className="hidden items-center gap-2 px-2 pt-1 pb-5 font-display text-xl font-medium text-cream md:flex"
         >
-          <img src="/favicon.svg" alt="" className="size-8 drop-shadow-[0_0_10px_var(--color-tomato)]" />
+          <img src="/favicon.svg" alt="" className="size-8" />
           Tomato Live
         </a>
         {allowed
@@ -264,7 +253,7 @@ export function App() {
               href={`#${id}`}
               aria-current={view.id === id ? "page" : undefined}
               className={`flex flex-1 flex-col items-center gap-1 rounded-xl px-3 py-2.5 text-xs transition-colors md:flex-none md:flex-row md:gap-2.5 md:text-sm ${
-                view.id === id ? "bg-white/10 text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/.1)] [&>svg]:text-solar" : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+                view.id === id ? "bg-cream/12 text-cream [&>svg]:text-brass" : "text-cream/75 hover:bg-cream/5 hover:text-cream"
               }`}
             >
               <Icon size={18} aria-hidden />
@@ -275,8 +264,8 @@ export function App() {
       </nav>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex min-h-13 shrink-0 items-center gap-3 border-b border-white/10 bg-base/50 px-3 py-2 md:px-4">
-          <h1 className="font-display text-sm font-medium text-white max-md:sr-only">{view.label}</h1>
+        <header className="flex min-h-13 shrink-0 items-center gap-3 border-b border-ink/10 bg-panel/80 px-3 py-2 md:px-4">
+          <h1 className="font-display text-lg font-medium text-ink max-md:sr-only">{view.label}</h1>
           <div className="flex flex-1 items-center justify-end gap-3 max-md:justify-between">
             {view.role === "ADMIN" && surge > 1 && <Badge tone="busy">Surge {surge.toFixed(1)}x</Badge>}
             {demo && view.role === "ADMIN" && overview && (cruising || online === 0) && (
@@ -294,7 +283,7 @@ export function App() {
               <div
                 role="group"
                 aria-label="See the app as"
-                className="flex rounded-xl border border-white/10 bg-white/5 p-0.5 max-md:w-full"
+                className="flex rounded-xl border border-ink/10 bg-ink/5 p-0.5 max-md:w-full"
               >
                 {ROLES.map(([role, label]) => (
                   <button
@@ -303,7 +292,7 @@ export function App() {
                     aria-pressed={view.role === role}
                     onClick={() => go(VIEWS.find((v) => v.role === role)!.id)}
                     className={`rounded-[10px] px-2.5 py-1.5 text-xs font-medium transition-colors max-md:flex-1 max-md:px-1 ${
-                      view.role === role ? "sunrise text-black" : "text-zinc-300 hover:text-white"
+                      view.role === role ? "bg-tomato text-cream" : "text-soft hover:text-ink"
                     }`}
                   >
                     {label}
@@ -312,7 +301,7 @@ export function App() {
               </div>
             ) : (
               <>
-                <span className="text-zinc-300">{user!.name}</span>
+                <span className="text-soft">{user!.name}</span>
                 <Button className="py-1.5 text-xs" onClick={() => setUser(null)}>
                   <LogOut size={14} aria-hidden /> Sign out
                 </Button>

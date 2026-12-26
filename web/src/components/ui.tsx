@@ -2,14 +2,14 @@ import { Check, Copy, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { StreamState } from "../hooks";
 import { shortId } from "../lib";
-import { TomatoPlanet } from "./Cosmos";
+import { Cottage } from "./Countryside";
 
 const TONES = {
   live: "bg-live/15 text-live border-live/30",
   busy: "bg-busy/15 text-busy border-busy/30",
   tomato: "bg-tomato/15 text-tomato border-tomato/30",
   batch: "bg-batch/15 text-batch border-batch/30",
-  quiet: "bg-white/5 text-zinc-300 border-white/10",
+  quiet: "bg-ink/5 text-soft border-ink/10",
 };
 export type Tone = keyof typeof TONES;
 
@@ -18,7 +18,7 @@ export const DOTS: Record<Tone, string> = {
   busy: "bg-busy",
   tomato: "bg-tomato",
   batch: "bg-batch",
-  quiet: "bg-zinc-500",
+  quiet: "bg-faint",
 };
 
 export function Badge({ tone = "quiet", children }: { tone?: Tone; children: ReactNode }) {
@@ -58,8 +58,8 @@ export function Button({
   ...props
 }: React.ComponentProps<"button"> & { primary?: boolean }) {
   const look = primary
-    ? "sunrise text-black shadow-[0_6px_24px_-8px_var(--color-tomato)] enabled:hover:brightness-110 enabled:hover:shadow-[0_8px_32px_-6px_var(--color-tomato)]"
-    : "border border-white/10 bg-white/5 text-zinc-100 enabled:hover:border-white/25 enabled:hover:bg-white/10";
+    ? "bg-tomato text-cream shadow-[0_6px_24px_-8px_var(--color-tomato)] shadow-sm enabled:hover:bg-[#a33420] enabled:hover:shadow-[0_8px_32px_-6px_var(--color-tomato)]"
+    : "border border-ink/15 bg-panel text-ink enabled:hover:border-ink/30 enabled:hover:bg-ink/5";
   return (
     <button
       type="button"
@@ -78,7 +78,7 @@ export function OrderId({ id }: { id: string }) {
     return () => clearTimeout(timer);
   }, [state]);
   // Browsers refuse the clipboard on plain http; then show the id so it can be selected.
-  if (state === "failed") return <code className="num break-all select-all">{id}</code>;
+  if (state === "failed") return <code className="font-mono break-all select-all">{id}</code>;
   return (
     <button
       type="button"
@@ -92,13 +92,13 @@ export function OrderId({ id }: { id: string }) {
           setState("failed");
         }
       }}
-      className="num inline-flex items-center gap-1 rounded text-zinc-200 hover:text-white"
+      className="num inline-flex items-center gap-1 rounded text-ink hover:text-ink"
     >
       #{shortId(id)}
       {state === "copied" ? (
         <Check size={12} className="text-live" aria-hidden />
       ) : (
-        <Copy size={12} className="text-zinc-400" aria-hidden />
+        <Copy size={12} className="text-muted" aria-hidden />
       )}
     </button>
   );
@@ -136,7 +136,7 @@ export function Skeleton({ label, blocks = 3, className = "", block = "h-20" }: 
     <div role="status" className={`p-4 ${className}`}>
       <span className="sr-only">{label}</span>
       {Array.from({ length: blocks }, (_, i) => (
-        <div key={i} className={`animate-pulse rounded-xl bg-white/5 ${block}`} />
+        <div key={i} className={`animate-pulse rounded-xl bg-ink/5 ${block}`} />
       ))}
     </div>
   );
@@ -156,9 +156,9 @@ export function Notice({ tone = "quiet", children }: { tone?: Tone; children: Re
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="grid h-full place-content-center gap-2 p-6 text-center">
-      <TomatoPlanet className="mx-auto mb-4 w-56" />
-      <p className="font-display text-lg font-medium text-white">{title}</p>
-      <div className="mx-auto max-w-xs text-zinc-400">{children}</div>
+      <Cottage index={0} className="mx-auto mb-3 size-28" />
+      <p className="font-display text-2xl font-medium text-ink">{title}</p>
+      <div className="mx-auto max-w-xs text-muted">{children}</div>
     </div>
   );
 }
@@ -166,11 +166,11 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 export function Ring({ left, total }: { left: number; total: number }) {
   const length = 2 * Math.PI * 44;
   const share = Math.max(0, Math.min(1, left / total));
-  const color = left <= 0 ? "#52525b" : left < 8 ? "var(--color-tomato)" : "var(--color-live)";
+  const color = left <= 0 ? "var(--color-faint)" : left < 8 ? "var(--color-tomato)" : "var(--color-live)";
   return (
     <div className="relative size-32" role="timer" aria-label={`${Math.ceil(left)} seconds left`}>
       <svg viewBox="0 0 100 100" className="size-full -rotate-90">
-        <circle cx="50" cy="50" r="44" fill="none" stroke="rgb(255 255 255 / .08)" strokeWidth="6" />
+        <circle cx="50" cy="50" r="44" fill="none" stroke="rgb(47 42 34 / .1)" strokeWidth="6" />
         <circle
           cx="50"
           cy="50"
@@ -181,12 +181,12 @@ export function Ring({ left, total }: { left: number; total: number }) {
           strokeLinecap="round"
           strokeDasharray={length}
           strokeDashoffset={length * (1 - share)}
-          style={{ transition: "stroke-dashoffset .25s linear, stroke .3s", filter: `drop-shadow(0 0 5px ${color})` }}
+          style={{ transition: "stroke-dashoffset .25s linear, stroke .3s" }}
         />
       </svg>
       <div className="num absolute inset-0 grid place-content-center text-center">
         <span className="text-3xl font-semibold">{Math.max(0, Math.ceil(left))}</span>
-        <span className="text-xs text-zinc-400">{left > 0 ? "seconds" : "expired"}</span>
+        <span className="text-xs text-muted">{left > 0 ? "seconds" : "expired"}</span>
       </div>
     </div>
   );

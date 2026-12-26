@@ -107,10 +107,10 @@ export function Rider(props: {
     <div className="flex h-full flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
       <div className="w-full shrink-0 space-y-4 p-4 lg:w-[26rem] lg:overflow-y-auto">
         <div className="card flex items-center gap-3 p-4">
-          <i className={`size-3 rounded-full ${online ? "animate-beat bg-live text-live" : "bg-zinc-500"}`} />
+          <i className={`size-3 rounded-full ${online ? "animate-beat bg-live text-live" : "bg-faint"}`} />
           <div className="flex-1">
-            <p className="font-display text-sm font-medium text-white">{online ? "You are online" : "You are offline"}</p>
-            <p className="text-zinc-400">
+            <p className="font-display text-lg font-medium text-ink">{online ? "You are online" : "You are offline"}</p>
+            <p className="text-muted">
               {online ? "Nearby orders will show up here." : "Go online to receive orders."}
             </p>
           </div>
@@ -119,7 +119,7 @@ export function Rider(props: {
           </Button>
         </div>
         {demo && !online && (
-          <p className="text-zinc-400">
+          <p className="text-muted">
             While you are online, the demo helper leaves deliveries to you. Place an order at{" "}
             {start?.name} to get one.
           </p>
@@ -130,17 +130,17 @@ export function Rider(props: {
         {!loaded && !offline && <Skeleton label="Loading your deliveries" blocks={1} className="px-0" block="h-32" />}
 
         {offer && (
-          <section aria-label="New delivery" className="card animate-enter space-y-4 border-live/50 p-4 shadow-[0_0_50px_-12px_var(--color-live)]">
+          <section aria-label="New delivery" className="card animate-enter space-y-4 border-live/50 p-4">
             <div className="flex items-center gap-4">
               <Ring
                 left={secondsUntil(offer.expires_at, now)}
                 total={(Date.parse(offer.expires_at) - Date.parse(offer.created_at)) / 1000}
               />
               <div className="space-y-1.5">
-                <h2 className="text-lg font-semibold text-white">New delivery</h2>
+                <h2 className="text-lg font-semibold text-ink">New delivery</h2>
                 <p className="flex gap-2"><Store size={16} className="mt-0.5 shrink-0" aria-hidden /> {offer.restaurant.name}</p>
                 <p className="flex gap-2"><MapPin size={16} className="mt-0.5 shrink-0" aria-hidden /> {offer.delivery_address}</p>
-                <p className="num text-zinc-400">{offer.distance_m} m to pickup</p>
+                <p className="num text-muted">{offer.distance_m} m to pickup</p>
               </div>
             </div>
             <div className="flex gap-2">
@@ -156,15 +156,15 @@ export function Rider(props: {
 
         {trip && (
           <section aria-label="Current delivery" className="card space-y-3 p-4">
-            <p className="text-zinc-400">
+            <p className="text-muted">
               Order <OrderId id={trip.id} />, {money(trip.total)}, already paid
             </p>
-            <h2 className="text-lg font-semibold text-white">
+            <h2 className="text-lg font-semibold text-ink">
               {trip.status === "READY" ? `Collect from ${kitchen?.name ?? "the restaurant"}` : `Deliver to ${trip.delivery_address}`}
             </h2>
             <ul>
               {trip.items.map((i) => (
-                <li key={i.name}><span className="num text-zinc-400">{i.quantity} x</span> {i.name}</li>
+                <li key={i.name}><span className="num text-muted">{i.quantity} x</span> {i.name}</li>
               ))}
             </ul>
             <Button
@@ -181,11 +181,11 @@ export function Rider(props: {
             >
               {trip.status === "READY" ? "I have the food" : "Delivered"}
             </Button>
-            {trips.length > 1 && <p className="text-zinc-400">{trips.length - 1} more after this one.</p>}
+            {trips.length > 1 && <p className="text-muted">{trips.length - 1} more after this one.</p>}
           </section>
         )}
         {loaded && online && !offer && !trip && (
-          <div className="grid place-items-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[.03] p-8 text-zinc-400">
+          <div className="grid place-items-center gap-2 rounded-2xl border border-dashed border-ink/15 bg-ink/[.03] p-8 text-muted">
             <Bike size={28} aria-hidden /> Waiting for an order nearby
           </div>
         )}
@@ -193,7 +193,7 @@ export function Rider(props: {
       <div className="min-h-80 flex-1">
         <CityMap zoom={14}>
           <FitTo points={[me, to].filter((p): p is Point => p !== null)} focus={`${nextStop}${online}`} />
-          {me && to && <Route points={[me, to]} color="#ffb347" />}
+          {me && to && <Route points={[me, to]} color="#b87314" />}
           {to && <PlaceMarker at={to} kind={trip?.status === "READY" ? "kitchen" : "home"} label="Next stop" />}
           {me && <RiderMarker at={me} status={trip ? "ON_DELIVERY" : "FREE"} large>You</RiderMarker>}
         </CityMap>

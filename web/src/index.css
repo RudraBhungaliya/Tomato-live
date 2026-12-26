@@ -1,26 +1,26 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/figtree";
 @import "@fontsource-variable/geist-mono";
-@import "@fontsource-variable/unbounded";
+@import "@fontsource-variable/fraunces";
 
 @theme {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
-  --font-display: "Unbounded Variable", var(--font-sans);
-  --color-base: #070818;
-  --color-panel: #11132d;
-  --color-tomato: #ff5c4d;
-  --color-solar: #ffb347;
-  --color-live: #2fd191;
-  --color-busy: #ffb347;
-  --color-batch: #a99bff;
-  /* Greys lean towards the night sky. */
-  --color-zinc-100: #f3f2fc;
-  --color-zinc-200: #e3e1f4;
-  --color-zinc-300: #c9c6e2;
-  --color-zinc-400: #a5a1c6;
-  --color-zinc-500: #7f7aa8;
+  --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
+  --color-base: #f5efe1;
+  --color-panel: #fffcf5;
+  --color-ink: #2f2a22;
+  --color-soft: #4d463a;
+  --color-muted: #6b6252;
+  --color-faint: #8a7f6c;
+  --color-cream: #fdf8ec;
+  --color-forest: #2d3d2b;
+  --color-tomato: #b93d26;
+  --color-brass: #d9a441;
+  --color-live: #4a7335;
+  --color-busy: #99600d;
+  --color-batch: #7a4b78;
   --animate-enter: enter 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-arrive: arrive 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
   --animate-beat: beat 1.8s ease-out infinite;
@@ -53,15 +53,16 @@
     height: 100%;
   }
   body {
-    @apply bg-base font-sans text-sm text-zinc-200 antialiased;
-    color-scheme: dark;
+    background-color: var(--color-base);
+    @apply font-sans text-[15px] text-ink antialiased;
+    color-scheme: light;
   }
   ::selection {
     background: var(--color-tomato);
-    color: #000;
+    color: var(--color-cream);
   }
   * {
-    scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+    scrollbar-color: rgb(47 42 34 / 0.25) transparent;
     scrollbar-width: thin;
   }
   button:not(:disabled),
@@ -75,43 +76,58 @@
 }
 
 @utility card {
-  @apply rounded-2xl border border-white/10 bg-panel/85;
-  background-image: linear-gradient(160deg, rgb(255 255 255 / 0.07), transparent 45%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.08),
-    0 18px 40px -24px rgb(0 0 0 / 0.9);
-}
-@utility sunrise {
-  background-image: linear-gradient(100deg, var(--color-tomato), #ff8a4a 55%, var(--color-solar));
-}
-@utility sunrise-text {
-  @apply sunrise bg-clip-text text-transparent;
+  @apply rounded-xl border border-ink/12 bg-panel/95;
+  box-shadow: 0 1px 2px rgb(70 50 20 / 0.06), 0 10px 24px -16px rgb(70 50 20 / 0.35);
 }
 @utility num {
-  @apply font-mono tabular-nums;
+  @apply tabular-nums;
 }
 
-/* Sky */
-.nebula {
+/* Countryside */
+.linen {
+  background-color: var(--color-base);
+  background-image:
+    repeating-linear-gradient(0deg, rgb(110 90 55 / 0.018) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgb(110 90 55 / 0.018) 0 1px, transparent 1px 3px);
+}
+.scene {
+  background: linear-gradient(#f7e3bd, #fdf6e6 70%);
+}
+.gingham {
   background:
-    radial-gradient(55rem 38rem at 88% -8%, rgb(255 92 77 / 0.24), transparent 65%),
-    radial-gradient(48rem 40rem at 8% 108%, rgb(52 78 214 / 0.3), transparent 65%),
-    radial-gradient(36rem 26rem at 40% 30%, rgb(122 44 140 / 0.16), transparent 70%),
-    var(--color-base);
+    linear-gradient(90deg, rgb(185 61 38 / 0.45) 50%, transparent 50%) 0 0 / 14px 14px,
+    linear-gradient(rgb(185 61 38 / 0.45) 50%, transparent 50%) 0 0 / 14px 14px,
+    var(--color-panel);
 }
-.planet-float {
-  animation: float 9s ease-in-out infinite;
+.plate {
+  color: var(--glaze);
+  background: radial-gradient(circle, #fffdf8 0 55%, #f6eedd 57% 61%, #fffdf8 63%);
+  box-shadow:
+    inset 0 0 0 3px var(--glaze),
+    0 3px 8px rgb(70 50 20 / 0.18);
 }
-@keyframes float {
-  50% {
-    transform: translateY(-10px);
+.smoke {
+  opacity: 0;
+  animation: smoke 5s ease-out infinite;
+}
+@keyframes smoke {
+  30% {
+    opacity: 0.75;
+  }
+  to {
+    opacity: 0;
+    transform: translate(16px, -34px);
   }
 }
-.orbiter {
+.lane-rider {
   offset-rotate: 0deg;
-  animation: orbit 12s linear infinite;
+  offset-distance: 34%;
+  animation: ride 38s linear infinite;
 }
-@keyframes orbit {
+.lane-rider > g {
+  scale: -1 1;
+}
+@keyframes ride {
   from {
     offset-distance: 0%;
   }
@@ -119,24 +135,23 @@
     offset-distance: 100%;
   }
 }
-.spark {
-  grid-area: 1 / 1;
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: var(--c);
-  box-shadow: 0 0 12px var(--c);
+.leaf {
+  position: absolute;
+  top: -24px;
+  width: 16px;
+  height: 16px;
+  border-radius: 0 100% 0 100%;
   opacity: 0;
-  animation: spark 1.6s cubic-bezier(0.1, 0.8, 0.3, 1);
+  animation: fall 3.6s ease-in;
 }
-@keyframes spark {
-  from {
-    opacity: 1;
-    transform: scale(1.6);
+@keyframes fall {
+  10%,
+  70% {
+    opacity: 0.9;
   }
   to {
     opacity: 0;
-    transform: translate(var(--x), var(--y)) scale(0.3);
+    transform: translate(var(--sway), 34rem) rotate(var(--turn));
   }
 }
 
@@ -144,44 +159,29 @@
 .leaflet-container {
   height: 100%;
   width: 100%;
-  background: #0a0c20;
+  background: #ece4d0;
   font-family: var(--font-sans);
 }
 .leaflet-control-attribution.leaflet-control-attribution {
-  background: rgb(7 8 24 / 0.7);
-  color: #a5a1c6;
+  background: rgb(255 252 245 / 0.8);
+  color: var(--color-muted);
 }
 .leaflet-control-attribution.leaflet-control-attribution a {
-  color: #c9c6e2;
-}
-.leaflet-bar.leaflet-bar a {
-  background: #171a3a;
-  border-color: rgb(255 255 255 / 0.1);
-  color: #d4d4d8;
+  color: var(--color-soft);
 }
 .leaflet-tooltip.leaflet-tooltip {
-  background: #171a3a;
-  border: 1px solid rgb(255 255 255 / 0.12);
-  color: #e4e4e7;
-  box-shadow: none;
+  background: var(--color-panel);
+  border: 1px solid rgb(47 42 34 / 0.15);
+  color: var(--color-ink);
+  box-shadow: 0 4px 12px rgb(70 50 20 / 0.2);
 }
 .leaflet-tooltip.leaflet-tooltip::before {
   display: none;
 }
 
-/* OpenStreetMap only serves a light style; hosted dark ones need an API key. */
-.dark-tiles {
-  filter: invert(1) grayscale(1) sepia(1) hue-rotate(195deg) saturate(1.9) brightness(0.68) contrast(1.05);
-}
-
-/* The city fades into the sky at its edges. */
-.leaflet-container::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 401;
-  pointer-events: none;
-  box-shadow: inset 0 0 90px 10px var(--color-base);
+/* OpenStreetMap's own colours are loud; tone them down to a printed map. */
+.paper-tiles {
+  filter: sepia(0.45) saturate(0.65) brightness(1.03) contrast(0.92);
 }
 
 /* Riders glide between pings; not while the map itself is zooming. */
@@ -195,11 +195,11 @@
   display: block;
   height: 100%;
   border-radius: 9999px;
-  border: 2px solid var(--color-base);
-  background: radial-gradient(circle at 35% 30%, #fff, var(--pin) 55%);
+  border: 2px solid var(--color-cream);
+  background: var(--pin);
   box-shadow:
-    0 0 0 4px color-mix(in srgb, var(--pin) 22%, transparent),
-    0 0 18px 2px var(--pin);
+    0 0 0 3px color-mix(in srgb, var(--pin) 28%, transparent),
+    0 2px 6px rgb(47 42 34 / 0.45);
 }
 .pin-rider.is-batched > i {
   outline: 2px solid var(--color-batch);
@@ -211,20 +211,17 @@
   place-items: center;
   height: 100%;
   border-radius: 6px;
-  background: #fff4e2;
-  color: #3d0f1f;
-  box-shadow: 0 0 16px rgb(255 226 190 / 0.55);
+  background: var(--color-forest);
+  color: var(--color-cream);
+  box-shadow: 0 2px 6px rgb(47 42 34 / 0.4);
 }
 .pin-home > i {
   border-radius: 9999px;
   background: var(--color-tomato);
-  color: #000;
-  box-shadow: 0 0 18px var(--color-tomato);
 }
 .route {
   stroke-dasharray: 6 8;
   animation: route 1.2s linear infinite;
-  filter: drop-shadow(0 0 4px currentColor);
 }
 @keyframes route {
   to {

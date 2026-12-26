@@ -2,7 +2,7 @@ import L from "leaflet";
 import { type ReactNode, useEffect } from "react";
 import { MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 
-// Other providers bring their own style, so only the default light tiles are darkened.
+// Other providers bring their own style, so only the default tiles are toned down.
 const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const TILES: string = import.meta.env.VITE_TILE_URL || OSM;
 
@@ -22,7 +22,7 @@ const KITCHEN = pin(
 );
 const HOME = pin("pin-home", 20, svg('<path d="M3 11 12 3l9 8M5 10v10h14V10"/>'));
 
-const COLORS = { FREE: "#2fd191", ON_DELIVERY: "#ffb347", OFFLINE: "#7f7aa8" };
+const COLORS = { FREE: "#4f7a3a", ON_DELIVERY: "#b87314", OFFLINE: "#8a7f6c" };
 const riderIcons = new Map<string, L.DivIcon>();
 
 /** Icons are shared: a new one would replace the element and cancel its movement. */
@@ -111,7 +111,7 @@ export function CityMap({ children, zoom = 13 }: { children: ReactNode; zoom?: n
       <TileLayer
         url={TILES}
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        className={TILES === OSM ? "dark-tiles" : undefined}
+        className={TILES === OSM ? "paper-tiles" : undefined}
         maxZoom={19}
       />
       <KeepSized />

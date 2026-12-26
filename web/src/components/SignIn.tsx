@@ -1,11 +1,11 @@
 import { type FormEvent, useState } from "react";
 import { message, post } from "../api";
 import type { Actor } from "../types";
-import { TomatoPlanet } from "./Cosmos";
+import { Cottage } from "./Countryside";
 import { Button, Notice } from "./ui";
 
 const FIELD =
-  "w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 text-zinc-100 placeholder:text-zinc-400";
+  "w-full rounded-lg border border-ink/10 bg-ink/5 px-3 py-2.5 text-ink placeholder:text-muted";
 
 export function SignIn({ onSignIn }: { onSignIn: (user: Actor) => void }) {
   const [joining, setJoining] = useState(false);
@@ -36,23 +36,23 @@ export function SignIn({ onSignIn }: { onSignIn: (user: Actor) => void }) {
 
   return (
     <div className="grid h-full place-content-center justify-items-center gap-6 overflow-y-auto p-4">
-      <TomatoPlanet className="w-60" />
+      <Cottage index={0} className="size-32" />
       <form onSubmit={submit} className="card w-[min(24rem,calc(100vw-2rem))] space-y-4 p-6">
-        <h1 className="flex items-center gap-2 font-display text-base font-medium text-white">
+        <h1 className="flex items-center gap-2 font-display text-xl font-medium text-ink">
           <img src="/favicon.svg" alt="" className="size-6" />
           {joining ? "Create your account" : "Sign in to Tomato Live"}
         </h1>
         {joining && (
           <>
             <fieldset className="grid grid-cols-2 gap-2">
-              <legend className="mb-1 text-zinc-400">I want to</legend>
+              <legend className="mb-1 text-muted">I want to</legend>
               {[
                 ["CUSTOMER", "Order food"],
                 ["RIDER", "Deliver food"],
               ].map(([role, label], n) => (
                 <label
                   key={role}
-                  className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 px-3 py-2.5 has-checked:border-tomato has-checked:bg-tomato/10"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg border border-ink/10 px-3 py-2.5 has-checked:border-tomato has-checked:bg-tomato/10"
                 >
                   <input type="radio" name="role" value={role} defaultChecked={n === 0} className="accent-tomato" />
                   {label}
@@ -60,17 +60,17 @@ export function SignIn({ onSignIn }: { onSignIn: (user: Actor) => void }) {
               ))}
             </fieldset>
             <label className="block space-y-1">
-              <span className="text-zinc-400">Your name</span>
+              <span className="text-muted">Your name</span>
               <input name="name" autoComplete="name" required maxLength={200} className={FIELD} />
             </label>
           </>
         )}
         <label className="block space-y-1">
-          <span className="text-zinc-400">Email</span>
+          <span className="text-muted">Email</span>
           <input name="email" type="email" autoComplete="username" required className={FIELD} />
         </label>
         <label className="block space-y-1">
-          <span className="text-zinc-400">Password{joining && ", at least 8 characters"}</span>
+          <span className="text-muted">Password{joining && ", at least 8 characters"}</span>
           <input
             name="password"
             type="password"
@@ -84,11 +84,11 @@ export function SignIn({ onSignIn }: { onSignIn: (user: Actor) => void }) {
         <Button primary type="submit" disabled={busy} className="w-full py-2.5">
           {busy ? "One moment" : joining ? "Create account" : "Sign in"}
         </Button>
-        <p className="text-center text-zinc-400">
+        <p className="text-center text-muted">
           {joining ? "Already have an account?" : "New here?"}{" "}
           <button
             type="button"
-            className="text-zinc-100 underline underline-offset-2"
+            className="text-ink underline underline-offset-2"
             onClick={() => {
               setJoining(!joining);
               setError("");

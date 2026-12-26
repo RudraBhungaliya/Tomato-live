@@ -18,7 +18,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { api, message, post } from "../api";
 import { CityMap, FitTo, PickPoint, PlaceMarker, type Point, Route } from "../components/CityMap";
-import { TomatoPlanet, World } from "../components/Cosmos";
+import { Cottage, Landscape, Plate } from "../components/Countryside";
 import { Button, Empty, Notice, Skeleton } from "../components/ui";
 import { useStored } from "../hooks";
 import { distanceKm, money } from "../lib";
@@ -27,15 +27,15 @@ import type { Actor, Kitchen, MenuItem, Order as OrderType, Overview, Restaurant
 const MAX_KM = 8;
 
 const DISHES: [RegExp, LucideIcon, string][] = [
-  [/pizza/i, Pizza, "#ff7a59"],
-  [/coffee/i, Coffee, "#d9a06b"],
-  [/lassi|cola/i, CupSoda, "#ffc94d"],
-  [/naan|bread/i, Croissant, "#f2b36b"],
-  [/jamun/i, IceCreamCone, "#ff8fa8"],
-  [/tikka/i, Flame, "#ff9a3d"],
-  [/dosa|idli/i, CookingPot, "#7fd8ff"],
+  [/pizza/i, Pizza, "#b93d26"],
+  [/coffee/i, Coffee, "#6f4a2c"],
+  [/lassi|cola/i, CupSoda, "#b87a14"],
+  [/naan|bread/i, Croissant, "#a5672a"],
+  [/jamun/i, IceCreamCone, "#8a4a56"],
+  [/tikka/i, Flame, "#c25a1c"],
+  [/dosa|idli/i, CookingPot, "#4c6470"],
 ];
-const dishLook = (name: string) => DISHES.find(([word]) => word.test(name)) ?? [null, Soup, "#7de8b8"] as const;
+const dishLook = (name: string) => DISHES.find(([word]) => word.test(name)) ?? [null, Soup, "#4f6b3c"] as const;
 
 interface Address {
   text: string;
@@ -50,9 +50,9 @@ function Stepper(props: { name: string; count: number; onChange: (count: number)
         Add
       </Button>
     );
-  const button = "grid size-9 place-items-center rounded-lg text-black hover:bg-black/10";
+  const button = "grid size-9 place-items-center rounded-lg text-cream hover:bg-cream/20";
   return (
-    <div className="sunrise flex items-center rounded-xl text-black" role="group" aria-label={name}>
+    <div className="bg-tomato flex items-center rounded-xl text-cream" role="group" aria-label={name}>
       <button type="button" className={button} aria-label="One less" onClick={() => onChange(count - 1)}>
         <Minus size={15} />
       </button>
@@ -107,7 +107,7 @@ function AddressPicker(props: {
   return (
     <div className="space-y-2">
       <label className="block space-y-1">
-        <span className="font-medium text-white">Delivery address</span>
+        <span className="font-medium text-ink">Delivery address</span>
         <input
           value={address.text}
           onChange={(e) =>
@@ -122,7 +122,7 @@ function AddressPicker(props: {
           maxLength={200}
           autoComplete="street-address"
           placeholder="Flat, building, street"
-          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 placeholder:text-zinc-400"
+          className="w-full rounded-xl border border-ink/10 bg-ink/5 px-3 py-2.5 placeholder:text-muted"
         />
       </label>
       {props.demo && !address.text && (
@@ -132,20 +132,20 @@ function AddressPicker(props: {
             onChange({ text: "12 MG Road, Bengaluru", spot: { lat: kitchen.lat + 0.008, lng: kitchen.lng + 0.007 } })
           }
         >
-          <Star size={13} className="text-solar" aria-hidden /> Fill in a sample address
+          <Star size={13} className="text-brass" aria-hidden /> Fill in a sample address
         </Button>
       )}
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-zinc-400">Tap the map to set where the rider should come.</p>
+        <p className="text-xs text-muted">Tap the map to set where the rider should come.</p>
         <Button className="shrink-0 px-2.5 py-1.5 text-xs" disabled={finding} onClick={locate}>
           <LocateFixed size={14} aria-hidden /> {finding ? "Locating" : "Use my location"}
         </Button>
       </div>
-      <div className="h-44 overflow-hidden rounded-lg border border-white/10">
+      <div className="h-44 overflow-hidden rounded-lg border border-ink/10">
         <CityMap zoom={14}>
           <FitTo points={home ? [from, home] : [from]} focus={`${kitchen.id}${home !== null}`} />
           <PickPoint onPick={(lat, lng) => onChange({ text: address.text, spot: { lat, lng } })} />
-          {home && <Route points={[from, home]} color="#ff5c4d" faint />}
+          {home && <Route points={[from, home]} color="#b93d26" faint />}
           <PlaceMarker at={from} kind="kitchen" label={kitchen.name} />
           {home && <PlaceMarker at={home} kind="home" label="Deliver here" />}
         </CityMap>
@@ -207,26 +207,27 @@ function Checkout(props: {
   };
 
   return (
-    <section aria-label="Your basket" className="card space-y-4 p-4">
-      <h2 className="font-display flex items-center gap-2 text-sm font-medium text-white">
+    <section aria-label="Your basket" className="card space-y-4 overflow-hidden p-4">
+      <div aria-hidden className="gingham -mx-4 -mt-4 h-3.5" />
+      <h2 className="font-display flex items-center gap-2 text-lg font-medium text-ink">
         <ShoppingBag size={17} aria-hidden /> Your basket
       </h2>
       {lines.length === 0 ? (
-        <p className="text-zinc-400">Add a dish to get started.</p>
+        <p className="text-muted">Add a dish to get started.</p>
       ) : (
         <>
           <ul className="space-y-1.5">
             {lines.map((item) => (
               <li key={item.id} className="flex justify-between gap-3">
                 <span>
-                  <span className="num text-zinc-400">{cart[item.id]} x</span> {item.name}
+                  <span className="num text-muted">{cart[item.id]} x</span> {item.name}
                 </span>
                 <span className="num">{money(item.price * cart[item.id]!)}</span>
               </li>
             ))}
           </ul>
           <AddressPicker kitchen={kitchen} demo={demo} address={address} onChange={setAddress} />
-          <div className="flex justify-between border-t border-white/10 pt-3 text-base font-medium text-white">
+          <div className="flex justify-between border-t border-ink/10 pt-3 text-base font-medium text-ink">
             <span>Total</span>
             <span className="num">{money(total)}</span>
           </div>
@@ -245,7 +246,7 @@ function Checkout(props: {
           >
             {busy ? "Placing your order" : missing ? missing : `Place order, ${money(total)}`}
           </Button>
-          <p className="text-center text-xs text-zinc-400">
+          <p className="text-center text-xs text-muted">
             {demo
               ? "Demo: the payment is simulated and nothing is charged."
               : "The restaurant starts once your payment is confirmed."}
@@ -257,26 +258,20 @@ function Checkout(props: {
 }
 
 function MenuRow({ item, count, onChange }: { item: MenuItem; count: number; onChange: (n: number) => void }) {
-  const [, Icon, glow] = dishLook(item.name);
+  const [, Icon, glaze] = dishLook(item.name);
   return (
-    <li className={`card group flex items-center gap-4 p-3 transition-colors ${count > 0 ? "border-tomato/50" : "hover:border-white/25"}`}>
-      <span
-        className="grid size-16 shrink-0 place-items-center rounded-full text-black/75 transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-6"
-        style={{
-          background: `radial-gradient(circle at 32% 28%, #fff, ${glow} 45%, color-mix(in srgb, ${glow} 45%, #1a0b2e))`,
-          boxShadow: `0 0 26px -6px ${glow}`,
-        }}
-      >
-        <Icon size={28} strokeWidth={1.7} aria-hidden />
-      </span>
+    <li className={`card flex items-center gap-4 p-3 transition-colors ${count > 0 ? "border-tomato/50" : "hover:border-ink/25"}`}>
+      <Plate glaze={glaze}>
+        <Icon size={26} strokeWidth={1.7} aria-hidden />
+      </Plate>
       <div className="min-w-0 flex-1">
-        <p className="text-base font-medium text-white">{item.name}</p>
-        <p className="num text-zinc-300">{money(item.price)}</p>
+        <p className="font-display text-lg text-ink">{item.name}</p>
+        <p className="num text-soft">{money(item.price)}</p>
       </div>
       {item.available ? (
         <Stepper name={item.name} count={count} onChange={onChange} />
       ) : (
-        <span className="text-zinc-400">Sold out</span>
+        <span className="text-muted">Sold out</span>
       )}
     </li>
   );
@@ -286,15 +281,15 @@ function MenuRow({ item, count, onChange }: { item: MenuItem; count: number; onC
 function Pulse({ overview }: { overview: Overview }) {
   const { online_riders, stats } = overview;
   return (
-    <dl className="mt-6 flex flex-wrap gap-x-8 gap-y-3 max-md:justify-center">
+    <dl className="mt-6 flex flex-wrap gap-x-8 gap-y-3">
       {[
         [online_riders, "riders online"],
         [stats.delivered_24h, "delivered in 24 h"],
         [stats.double_assignments_24h, "double assignments"],
       ].map(([value, label]) => (
         <div key={label} className="flex flex-col-reverse">
-          <dt className="text-xs text-zinc-400">{label}</dt>
-          <dd className="num text-2xl font-semibold text-white">{value}</dd>
+          <dt className="text-xs text-muted">{label}</dt>
+          <dd className="num text-2xl font-semibold text-ink">{value}</dd>
         </div>
       ))}
     </dl>
@@ -349,19 +344,19 @@ export function Order(props: {
       <div className="mx-auto max-w-5xl p-4 pb-24 md:p-8">
         {!kitchen ? (
           <>
-            <section className="mb-8 flex animate-arrive flex-col-reverse items-center gap-6 md:flex-row md:gap-10">
-              <div className="flex-1 max-md:text-center">
-                <h2 className="font-display text-3xl leading-tight font-semibold text-balance text-white md:text-[2.7rem]">
-                  Hungry? Dinner is <span className="sunrise-text">in orbit.</span>
+            <section className="scene relative mb-9 flex animate-arrive flex-col overflow-hidden rounded-2xl border border-ink/12 md:h-[27rem]">
+              <div className="relative z-10 p-6 md:p-10">
+                <h2 className="font-display max-w-lg text-4xl leading-[1.1] font-medium text-balance text-ink md:text-5xl">
+                  From our country kitchens to <span className="text-tomato">your table.</span>
                 </h2>
-                <p className="mt-4 max-w-md text-base text-zinc-300 max-md:mx-auto">
-                  Pick a kitchen, place an order and watch your rider cross the city, second by second.
+                <p className="mt-4 max-w-sm text-base text-soft">
+                  Cooked when you order, then brought to your door by a rider you can follow all the way.
                 </p>
                 {props.overview && <Pulse overview={props.overview} />}
               </div>
-              <TomatoPlanet className="w-64 shrink-0 md:w-80 lg:mr-6" />
+              <Landscape className="w-full max-md:h-52 md:absolute md:inset-0 md:h-full" />
             </section>
-            <h3 className="font-display mb-3 text-base font-medium text-white">Choose a kitchen</h3>
+            <h3 className="font-display mb-3 text-xl font-medium text-ink">Choose a kitchen</h3>
             {error && <div className="mb-3"><Notice tone="tomato">{error}</Notice></div>}
             <ul className={grid}>
               {props.restaurants.map((r, n) => (
@@ -370,13 +365,13 @@ export function Order(props: {
                     type="button"
                     disabled={r.is_open === false}
                     onClick={() => open(r.id)}
-                    className="card group flex h-full w-full items-center gap-4 p-4 text-left transition duration-300 enabled:hover:-translate-y-1 enabled:hover:border-solar/60 disabled:opacity-50"
+                    className="card flex h-full w-full items-center gap-4 p-4 text-left transition duration-300 enabled:hover:-translate-y-0.5 enabled:hover:border-tomato/50 disabled:opacity-50"
                   >
-                    <World index={n} className="size-20 shrink-0 transition-transform duration-500 group-hover:rotate-12 group-hover:scale-110" />
+                    <Cottage index={n} className="size-20 shrink-0" />
                     <span>
-                      <span className="block text-base font-medium text-white">{r.name}</span>
+                      <span className="font-display block text-xl leading-snug text-ink">{r.name}</span>
                       {r.is_open === false ? (
-                        <span className="text-zinc-400">Closed</span>
+                        <span className="text-muted">Closed</span>
                       ) : (
                         <span className="text-live">Open now</span>
                       )}
@@ -395,10 +390,10 @@ export function Order(props: {
               <ArrowLeft size={16} aria-hidden /> All restaurants
             </Button>
             <div className="mb-6 flex animate-arrive items-center gap-4">
-              <World index={props.restaurants.findIndex((r) => r.id === kitchen.id)} className="size-20 shrink-0" />
+              <Cottage index={props.restaurants.findIndex((r) => r.id === kitchen.id)} className="size-20 shrink-0" />
               <div>
-                <h2 className="font-display text-xl font-semibold text-white md:text-3xl">{kitchen.name}</h2>
-                <p className="mt-1 text-zinc-400">{kitchen.menu.length} dishes, cooked when you order</p>
+                <h2 className="font-display text-2xl font-semibold text-ink md:text-3xl">{kitchen.name}</h2>
+                <p className="mt-1 text-muted">{kitchen.menu.length} dishes, cooked when you order</p>
               </div>
             </div>
             <div className="grid items-start gap-6 lg:grid-cols-[1fr_22rem]">
