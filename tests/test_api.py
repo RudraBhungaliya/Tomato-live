@@ -56,6 +56,15 @@ async def test_admin_creates_a_restaurant(world):
     assert (await world.client.get(f"{url}/{created.json()['id']}")).json() == created.json()
 
 
+async def test_null_characters_are_invalid_input(client):
+    account = {"email": "null@example.com", "password": "password1", "name": "a\x00b"}
+    login = {"email": "a\x00b@example.com", "password": "password1"}
+    for path, body in (("register", account), ("login", login)):
+        response = await client.post(f"/api/auth/{path}", json=body)
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
 @pytest.mark.parametrize(
     "method,path,status,code",
     [

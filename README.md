@@ -192,7 +192,7 @@ All amounts (`total`, prices) are integers in **paise**. All errors share one en
 
 ### Verified Benchmark & Suite Numbers
 
-- **Automated tests:** **187 passed** (`docker compose run --rm tests`, 22.18 s, real Postgres 16 + Redis 7)
+- **Automated tests:** **188 passed** (`docker compose run --rm tests`, 21.95 s, real Postgres 16 + Redis 7)
 - **HTTP contract checks:** **42/42 passed** (`python scripts/check_contract.py`, including real 31 s timeout wait)
 - **Simulator (200 orders, 100 moving riders):** **200/200 delivered in 192 s**
 - **Correctness:** **0** double assignments, **0** capacity violations

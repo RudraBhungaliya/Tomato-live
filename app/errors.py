@@ -58,6 +58,14 @@ def _is_outage(exc: Exception) -> bool:
     return False
 
 
+def _is_unstorable_text(exc: Exception) -> bool:
+    """Postgres cannot store a null character, in text (22021) or in JSON (22P05)."""
+    return isinstance(exc, DBAPIError) and getattr(exc.orig, "sqlstate", None) in (
+        "22021",
+        "22P05",
+    )
+
+
 def response_for(exc: Exception) -> JSONResponse:
     if isinstance(exc, AppError):
         return JSONResponse(
@@ -75,6 +83,10 @@ def response_for(exc: Exception) -> JSONResponse:
     if isinstance(exc, HTTPException):
         code = HTTP_CODES.get(exc.status_code, "HTTP_ERROR")
         return JSONResponse(error_body(code, str(exc.detail)), exc.status_code, headers=exc.headers)
+    if _is_unstorable_text(exc):
+        return JSONResponse(
+            error_body("VALIDATION_ERROR", "Text contains a character that cannot be stored"), 422
+        )
     if _is_outage(exc):
         log.error("dependency_unavailable", error=describe(exc))
         return JSONResponse(

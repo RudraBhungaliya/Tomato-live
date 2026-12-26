@@ -265,11 +265,11 @@ export function App() {
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex min-h-13 shrink-0 items-center gap-3 border-b border-ink/10 bg-panel/80 px-3 py-2 md:px-4">
-          <h1 className="font-display text-lg font-medium text-ink max-md:sr-only">{view.label}</h1>
-          <div className="flex flex-1 items-center justify-end gap-3 max-md:justify-between">
+          <h1 className="font-display text-lg font-medium whitespace-nowrap text-ink max-md:sr-only">{view.label}</h1>
+          <div className="flex flex-1 items-center justify-end gap-3 max-md:justify-between md:flex-wrap md:gap-y-2">
             {view.role === "ADMIN" && surge > 1 && <Badge tone="busy">Surge {surge.toFixed(1)}x</Badge>}
             {demo && view.role === "ADMIN" && overview && (cruising || online === 0) && (
-              <Button primary={!cruising} className="py-1.5 text-xs max-md:hidden" onClick={() => setCruising(!cruising)}>
+              <Button primary={!cruising} className="py-1.5 text-xs whitespace-nowrap max-md:hidden" onClick={() => setCruising(!cruising)}>
                 {cruising ? "Send demo riders home" : `Bring ${HELPERS} demo riders online`}
               </Button>
             )}
