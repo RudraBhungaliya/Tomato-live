@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { message, post } from "../api";
 import type { Actor } from "../types";
+import { TomatoPlanet } from "./Cosmos";
 import { Button, Notice } from "./ui";
 
 const FIELD =
@@ -34,9 +35,10 @@ export function SignIn({ onSignIn }: { onSignIn: (user: Actor) => void }) {
   };
 
   return (
-    <div className="grid h-full place-items-center overflow-y-auto p-4">
-      <form onSubmit={submit} className="card w-full max-w-sm space-y-4 p-6">
-        <h1 className="flex items-center gap-2 text-lg font-semibold text-white">
+    <div className="grid h-full place-content-center justify-items-center gap-6 overflow-y-auto p-4">
+      <TomatoPlanet className="w-60" />
+      <form onSubmit={submit} className="card w-[min(24rem,calc(100vw-2rem))] space-y-4 p-6">
+        <h1 className="flex items-center gap-2 font-display text-base font-medium text-white">
           <img src="/favicon.svg" alt="" className="size-6" />
           {joining ? "Create your account" : "Sign in to Tomato Live"}
         </h1>

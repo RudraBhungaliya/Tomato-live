@@ -109,7 +109,7 @@ export function Rider(props: {
         <div className="card flex items-center gap-3 p-4">
           <i className={`size-3 rounded-full ${online ? "animate-beat bg-live text-live" : "bg-zinc-500"}`} />
           <div className="flex-1">
-            <p className="text-base font-medium text-white">{online ? "You are online" : "You are offline"}</p>
+            <p className="font-display text-sm font-medium text-white">{online ? "You are online" : "You are offline"}</p>
             <p className="text-zinc-400">
               {online ? "Nearby orders will show up here." : "Go online to receive orders."}
             </p>
@@ -130,7 +130,7 @@ export function Rider(props: {
         {!loaded && !offline && <Skeleton label="Loading your deliveries" blocks={1} className="px-0" block="h-32" />}
 
         {offer && (
-          <section aria-label="New delivery" className="card animate-enter space-y-4 border-live/40 p-4">
+          <section aria-label="New delivery" className="card animate-enter space-y-4 border-live/50 p-4 shadow-[0_0_50px_-12px_var(--color-live)]">
             <div className="flex items-center gap-4">
               <Ring
                 left={secondsUntil(offer.expires_at, now)}
@@ -185,7 +185,7 @@ export function Rider(props: {
           </section>
         )}
         {loaded && online && !offer && !trip && (
-          <div className="grid place-items-center gap-2 rounded-xl border border-dashed border-white/10 p-8 text-zinc-400">
+          <div className="grid place-items-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[.03] p-8 text-zinc-400">
             <Bike size={28} aria-hidden /> Waiting for an order nearby
           </div>
         )}
@@ -193,7 +193,7 @@ export function Rider(props: {
       <div className="min-h-80 flex-1">
         <CityMap zoom={14}>
           <FitTo points={[me, to].filter((p): p is Point => p !== null)} focus={`${nextStop}${online}`} />
-          {me && to && <Route points={[me, to]} color="#f59e0b" />}
+          {me && to && <Route points={[me, to]} color="#ffb347" />}
           {to && <PlaceMarker at={to} kind={trip?.status === "READY" ? "kitchen" : "home"} label="Next stop" />}
           {me && <RiderMarker at={me} status={trip ? "ON_DELIVERY" : "FREE"} large>You</RiderMarker>}
         </CityMap>

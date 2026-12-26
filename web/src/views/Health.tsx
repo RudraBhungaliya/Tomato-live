@@ -90,11 +90,12 @@ export function Health({ overview, refreshes }: { overview: Overview | null; ref
       </div>
 
       <section className="card p-4">
-        <h2 className="font-medium text-white">How an order finds a rider</h2>
+        <h2 className="font-display text-sm font-medium text-white">How an order finds a rider</h2>
         <ol className="mt-3 flex flex-col gap-2 lg:flex-row lg:items-stretch">
           {STAGES.map(([name, text], i) => (
             <li key={name} className="flex flex-1 items-center gap-2 max-lg:flex-col max-lg:items-stretch">
-              <div className="h-full flex-1 rounded-lg border border-white/10 bg-black/30 p-3">
+              <div className="h-full flex-1 rounded-xl border border-white/10 bg-black/30 p-3">
+                <span className="num sunrise mb-2 grid size-7 place-items-center rounded-full text-xs font-semibold text-black">{i + 1}</span>
                 <p className="text-zinc-100">{name}</p>
                 <p className="mt-1 text-xs text-zinc-400">{text}</p>
               </div>

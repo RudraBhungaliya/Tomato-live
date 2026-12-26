@@ -2,6 +2,7 @@ import {
   Activity,
   Bike,
   ChefHat,
+  Check,
   FlaskConical,
   LogOut,
   type LucideIcon,
@@ -12,8 +13,9 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, message } from "./api";
 import { Boundary } from "./components/Boundary";
+import { Cosmos, TomatoPlanet } from "./components/Cosmos";
 import { SignIn } from "./components/SignIn";
-import { Badge, Button, Empty, Notice, RefreshButton, Skeleton, StreamPill } from "./components/ui";
+import { Badge, Button, Empty, Notice, RefreshButton, StreamPill } from "./components/ui";
 import { useDemoHelper } from "./helper";
 import { useStored, useStream } from "./hooks";
 import type { Actor, Actors, Order as OrderType, Overview, Restaurant } from "./types";
@@ -54,6 +56,55 @@ const go = (id: View["id"]) => {
   window.location.hash = id;
 };
 
+// What to see first, for someone with a few minutes.
+const TOUR = [
+  { id: "order", text: "Order a meal" },
+  { id: "track", text: "Watch it arrive live" },
+  { id: "tower", text: "See the whole city" },
+  { id: "lab", text: "Race 20 riders" },
+] as const satisfies { id: View["id"]; text: string }[];
+
+function Tour({ done }: { done: string[] }) {
+  const seen = TOUR.filter((stop) => done.includes(stop.id)).length;
+  return (
+    <section aria-label="Quick tour" className="card mt-auto hidden p-3 md:[@media(min-height:640px)]:block">
+      <h2 className="flex justify-between text-xs font-medium text-white">
+        Quick tour <span className="num text-zinc-400">{seen}/{TOUR.length}</span>
+      </h2>
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10">
+        <div className="sunrise h-full rounded-full transition-[width] duration-700" style={{ width: `${(seen / TOUR.length) * 100}%` }} />
+      </div>
+      <ol className="mt-2 -mx-1">
+        {TOUR.map((stop, n) => (
+          <li key={stop.id}>
+            <a href={`#${stop.id}`} className="flex items-center gap-2 rounded-lg px-1 py-1.5 text-xs text-zinc-300 transition-colors hover:text-white">
+              <span className={`num grid size-5 shrink-0 place-items-center rounded-full text-[10px] ${done.includes(stop.id) ? "bg-live text-black" : "bg-white/10 text-zinc-300"}`}>
+                {done.includes(stop.id) ? <Check size={11} strokeWidth={3} aria-label="Seen" /> : n + 1}
+              </span>
+              {stop.text}
+            </a>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Waking({ slow }: { slow: boolean }) {
+  return (
+    <div role="status" className="grid h-full place-content-center justify-items-center gap-3 p-6 text-center">
+      <Cosmos calm={false} />
+      <TomatoPlanet className="w-72 max-w-full" />
+      <p className="font-display mt-4 text-xl font-medium text-white">Tomato Live</p>
+      <p className="h-10 max-w-xs text-zinc-400">
+        {slow
+          ? "The server is waking up. This can take a minute after a quiet spell."
+          : "Getting things ready"}
+      </p>
+    </div>
+  );
+}
+
 export function App() {
   const [chosen, setChosen] = useState(hashView);
   const [actors, setActors] = useState<Actors | null>(null);
@@ -70,6 +121,7 @@ export function App() {
   const [refreshes, setRefreshes] = useState(0); // views reload whenever this changes
   const [slow, setSlow] = useState(false);
   const [notice, setNotice] = useState("");
+  const [toured, setToured] = useStored<string[]>("tomato.tour", []);
 
   const start = useCallback(async () => {
     setMode("loading");
@@ -103,6 +155,15 @@ export function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+
+  // A stop counts once you have been there; ordering and tracking need an order of your own.
+  const here = chosen?.id ?? "order";
+  const ordered = mine.length > 0;
+  useEffect(() => {
+    const visited = here === "order" || here === "track" ? ordered && ["order", ...(here === "track" ? ["track"] : [])] : [here];
+    if (visited) setToured((all) => (visited.every((id) => all.includes(id)) ? all : [...new Set([...all, ...visited])]));
+    document.title = `${VIEWS.find((v) => v.id === here)!.label} · Tomato Live`;
+  }, [here, ordered, setToured]);
 
   // A saved session may have expired since; then ask again instead of failing everywhere.
   useEffect(() => {
@@ -145,27 +206,26 @@ export function App() {
     go("track");
   };
 
-  if (mode === "loading")
-    return (
-      <div className="mx-auto h-full max-w-5xl">
-        <Skeleton label="Getting things ready" className="grid gap-3 sm:grid-cols-3" blocks={6} />
-        {slow && (
-          <p className="text-center text-zinc-400">
-            The server is waking up. This can take a minute after a quiet spell.
-          </p>
-        )}
-      </div>
-    );
+  if (mode === "loading") return <Waking slow={slow} />;
   if (mode === "error")
     return (
-      <Empty title="We can't reach the kitchen">
-        <p className="mb-4">{error}.</p>
-        <Button primary onClick={start}>
-          Try again
-        </Button>
-      </Empty>
+      <>
+        <Cosmos calm={false} />
+        <Empty title="We can't reach the kitchen">
+          <p className="mb-4">{error}.</p>
+          <Button primary onClick={start}>
+            Try again
+          </Button>
+        </Empty>
+      </>
     );
-  if (mode === "sign-in" && !user) return <SignIn onSignIn={setUser} />;
+  if (mode === "sign-in" && !user)
+    return (
+      <>
+        <Cosmos calm={false} />
+        <SignIn onSignIn={setUser} />
+      </>
+    );
 
   const demo = actors !== null;
   const allowed = VIEWS.filter((v) => demo || v.role === user!.role);
@@ -184,15 +244,16 @@ export function App() {
 
   return (
     <div className="flex h-full flex-col-reverse md:flex-row">
+      <Cosmos calm={view.id === "tower" || view.id === "track" || view.id === "rider"} />
       <nav
         aria-label="Pages"
-        className="flex shrink-0 justify-around border-t border-white/10 bg-base md:w-52 md:flex-col md:justify-start md:gap-1 md:border-t-0 md:border-r md:p-3"
+        className="flex shrink-0 justify-around border-t border-white/10 bg-base/60 md:w-56 md:flex-col md:justify-start md:gap-1 md:border-t-0 md:border-r md:p-3"
       >
         <a
           href="#order"
-          className="hidden items-center gap-2 px-2 pt-1 pb-5 text-base font-semibold text-white md:flex"
+          className="hidden items-center gap-2 px-2 pt-1 pb-5 font-display text-[15px] font-medium text-white md:flex"
         >
-          <img src="/favicon.svg" alt="" className="size-6" />
+          <img src="/favicon.svg" alt="" className="size-8 drop-shadow-[0_0_10px_var(--color-tomato)]" />
           Tomato Live
         </a>
         {allowed
@@ -202,23 +263,24 @@ export function App() {
               key={id}
               href={`#${id}`}
               aria-current={view.id === id ? "page" : undefined}
-              className={`flex flex-1 flex-col items-center gap-1 rounded-lg px-3 py-2.5 text-xs transition-colors md:flex-none md:flex-row md:gap-2.5 md:text-sm ${
-                view.id === id ? "bg-white/10 text-white" : "text-zinc-400 hover:text-zinc-100"
+              className={`flex flex-1 flex-col items-center gap-1 rounded-xl px-3 py-2.5 text-xs transition-colors md:flex-none md:flex-row md:gap-2.5 md:text-sm ${
+                view.id === id ? "bg-white/10 text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/.1)] [&>svg]:text-solar" : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
               }`}
             >
               <Icon size={18} aria-hidden />
               {label}
             </a>
           ))}
+        {demo && <Tour done={toured} />}
       </nav>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex min-h-13 shrink-0 items-center gap-3 border-b border-white/10 px-3 py-2 md:px-4">
-          <h1 className="font-medium text-white max-md:sr-only">{view.label}</h1>
+        <header className="flex min-h-13 shrink-0 items-center gap-3 border-b border-white/10 bg-base/50 px-3 py-2 md:px-4">
+          <h1 className="font-display text-sm font-medium text-white max-md:sr-only">{view.label}</h1>
           <div className="flex flex-1 items-center justify-end gap-3 max-md:justify-between">
             {view.role === "ADMIN" && surge > 1 && <Badge tone="busy">Surge {surge.toFixed(1)}x</Badge>}
             {demo && view.role === "ADMIN" && overview && (cruising || online === 0) && (
-              <Button className="py-1.5 text-xs max-md:hidden" onClick={() => setCruising(!cruising)}>
+              <Button primary={!cruising} className="py-1.5 text-xs max-md:hidden" onClick={() => setCruising(!cruising)}>
                 {cruising ? "Send demo riders home" : `Bring ${HELPERS} demo riders online`}
               </Button>
             )}
@@ -232,7 +294,7 @@ export function App() {
               <div
                 role="group"
                 aria-label="See the app as"
-                className="flex rounded-lg border border-white/10 bg-white/5 p-0.5 max-md:w-full"
+                className="flex rounded-xl border border-white/10 bg-white/5 p-0.5 max-md:w-full"
               >
                 {ROLES.map(([role, label]) => (
                   <button
@@ -240,8 +302,8 @@ export function App() {
                     type="button"
                     aria-pressed={view.role === role}
                     onClick={() => go(VIEWS.find((v) => v.role === role)!.id)}
-                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors max-md:flex-1 max-md:px-1 ${
-                      view.role === role ? "bg-tomato text-black" : "text-zinc-300 hover:text-white"
+                    className={`rounded-[10px] px-2.5 py-1.5 text-xs font-medium transition-colors max-md:flex-1 max-md:px-1 ${
+                      view.role === role ? "sunrise text-black" : "text-zinc-300 hover:text-white"
                     }`}
                   >
                     {label}
@@ -268,7 +330,7 @@ export function App() {
         <main className="min-h-0 flex-1">
           <Boundary key={view.id}>
             {view.id === "order" && (
-              <Order customer={me("CUSTOMER")} demo={demo} restaurants={restaurants} onPlaced={placed} />
+              <Order customer={me("CUSTOMER")} demo={demo} restaurants={restaurants} overview={overview} onPlaced={placed} />
             )}
             {view.id === "track" && (
               <Track
