@@ -4,7 +4,7 @@ Real-time food ordering, async rider dispatch, and live tracking built with **Fa
 
 Every order that reaches `READY` is guaranteed to be dispatched — even if Redis or a worker dies mid-flight — and no order is ever assigned to two riders. See [ARCHITECTURE.md](ARCHITECTURE.md) for the system diagram, data model, trade-offs, and walkthrough FAQ.
 
-![The control tower: 100 riders, live orders and zero double assignments](docs/control-tower.png)
+![The control tower: riders and orders live on the map, with zero double assignments](docs/control-tower.png)
 
 ## Links
 

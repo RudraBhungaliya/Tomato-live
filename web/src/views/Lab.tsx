@@ -48,7 +48,8 @@ function TimeoutLab(props: {
 
   const asked = overview?.offers.filter((o) => o.order_id === orderId) ?? [];
   const riderId = asked.some((o) => o.rider_id === picked) ? picked : (asked[0]?.rider_id ?? null);
-  const rider = actors.riders.find((r) => r.id === (riderId ?? offer?.rider_id));
+  // The offer's own rider: `riderId` changes first, and its offer arrives with the next poll.
+  const rider = actors.riders.find((r) => r.id === offer?.rider_id);
   const names = new Map(actors.riders.map((r) => [r.id, riderName(r.name)]));
 
   usePoll(
@@ -125,7 +126,7 @@ function TimeoutLab(props: {
   return (
     <section className="card flex flex-col gap-4 p-5">
       <div>
-        <h2 className="text-base font-medium text-white">Offer timeout</h2>
+        <h2 className="font-display text-base font-medium text-white">Offer timeout</h2>
         <p className="mt-1 text-zinc-400">
           Each round asks the three nearest riders. Accept in time, or let it run out and watch the
           next three get asked.
@@ -246,7 +247,7 @@ function RaceLab() {
   return (
     <section className="card flex flex-col gap-4 self-start p-5">
       <div>
-        <h2 className="text-base font-medium text-white">20-rider race</h2>
+        <h2 className="font-display text-base font-medium text-white">20-rider race</h2>
         <p className="mt-1 text-zinc-400">
           One order is offered to 20 riders and all of them call the accept endpoint at the same
           moment.
@@ -267,7 +268,7 @@ function RaceLab() {
                 style={{ animationDelay: `${i * 25}ms`, animationFillMode: "backwards" }}
                 className={`num grid h-12 animate-enter place-items-center rounded-md text-xs ${
                   racer.status === 200
-                    ? "bg-live font-semibold text-black"
+                    ? "bg-live font-semibold text-black shadow-[0_0_24px_var(--color-live)]"
                     : "border border-tomato/30 bg-tomato/10 text-tomato"
                 }`}
               >
@@ -277,11 +278,11 @@ function RaceLab() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-lg border border-live/30 bg-live/10 p-3">
-              <p className="num text-3xl font-semibold text-live">{result.winners}</p>
+              <p className="num text-4xl font-semibold text-live">{result.winners}</p>
               <p className="text-zinc-300">winner, 200 OK</p>
             </div>
             <div className="rounded-lg border border-tomato/30 bg-tomato/10 p-3">
-              <p className="num text-3xl font-semibold text-tomato">{result.blocked}</p>
+              <p className="num text-4xl font-semibold text-tomato">{result.blocked}</p>
               <p className="text-zinc-300">blocked, 409 Conflict</p>
             </div>
           </div>

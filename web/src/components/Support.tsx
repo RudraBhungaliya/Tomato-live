@@ -50,9 +50,9 @@ export function Support({ orderId, token }: { orderId: string; token: string }) 
   return (
     <aside
       aria-label="Support"
-      className="flex shrink-0 flex-col border-white/10 max-lg:h-[28rem] max-lg:border-t lg:w-80 lg:border-l"
+      className="flex shrink-0 flex-col border-white/10 max-lg:h-[28rem] bg-base/40 max-lg:border-t lg:w-80 lg:border-l"
     >
-      <h2 className="border-b border-white/10 px-4 py-3 font-medium text-white">Need help?</h2>
+      <h2 className="border-b border-white/10 px-4 py-3 font-display text-sm font-medium text-white">Need help?</h2>
       <div className="flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
         {entries.length === 0 && (
           <p className="text-zinc-400">

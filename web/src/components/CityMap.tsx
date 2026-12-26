@@ -22,7 +22,7 @@ const KITCHEN = pin(
 );
 const HOME = pin("pin-home", 20, svg('<path d="M3 11 12 3l9 8M5 10v10h14V10"/>'));
 
-const COLORS = { FREE: "#10b981", ON_DELIVERY: "#f59e0b", OFFLINE: "#71717a" };
+const COLORS = { FREE: "#2fd191", ON_DELIVERY: "#ffb347", OFFLINE: "#7f7aa8" };
 const riderIcons = new Map<string, L.DivIcon>();
 
 /** Icons are shared: a new one would replace the element and cancel its movement. */

@@ -2,6 +2,7 @@ import { Check, Copy, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { StreamState } from "../hooks";
 import { shortId } from "../lib";
+import { TomatoPlanet } from "./Cosmos";
 
 const TONES = {
   live: "bg-live/15 text-live border-live/30",
@@ -57,12 +58,12 @@ export function Button({
   ...props
 }: React.ComponentProps<"button"> & { primary?: boolean }) {
   const look = primary
-    ? "bg-tomato text-black hover:bg-[#ff6b6b]"
-    : "border border-white/10 bg-white/5 text-zinc-100 hover:bg-white/10";
+    ? "sunrise text-black shadow-[0_6px_24px_-8px_var(--color-tomato)] enabled:hover:brightness-110 enabled:hover:shadow-[0_8px_32px_-6px_var(--color-tomato)]"
+    : "border border-white/10 bg-white/5 text-zinc-100 enabled:hover:border-white/25 enabled:hover:bg-white/10";
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${look} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition enabled:active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-40 ${look} ${className}`}
       {...props}
     />
   );
@@ -155,8 +156,9 @@ export function Notice({ tone = "quiet", children }: { tone?: Tone; children: Re
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="grid h-full place-content-center gap-2 p-6 text-center">
-      <p className="font-medium text-zinc-200">{title}</p>
-      <div className="max-w-xs text-zinc-400">{children}</div>
+      <TomatoPlanet className="mx-auto mb-4 w-56" />
+      <p className="font-display text-lg font-medium text-white">{title}</p>
+      <div className="mx-auto max-w-xs text-zinc-400">{children}</div>
     </div>
   );
 }
@@ -179,7 +181,7 @@ export function Ring({ left, total }: { left: number; total: number }) {
           strokeLinecap="round"
           strokeDasharray={length}
           strokeDashoffset={length * (1 - share)}
-          style={{ transition: "stroke-dashoffset .25s linear, stroke .3s" }}
+          style={{ transition: "stroke-dashoffset .25s linear, stroke .3s", filter: `drop-shadow(0 0 5px ${color})` }}
         />
       </svg>
       <div className="num absolute inset-0 grid place-content-center text-center">

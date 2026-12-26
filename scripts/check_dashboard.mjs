@@ -153,6 +153,12 @@ async function operations() {
   await page.click(/Create a test order/);
   page.check("riders get an offer", await page.sees(/Accept offer/, 45));
   await sleep(1200);
+  // Switch rider first: the button must not pair the new rider with the old one's offer.
+  const other = "[aria-label='Riders asked this round'] button[aria-pressed=false]";
+  await page.js(`(async () => {
+    document.querySelector(${JSON.stringify(other)})?.click();
+    await new Promise((done) => setTimeout(done));
+  })()`);
   await page.click(/Simulate late accept/);
   page.check("a late accept is refused", await page.sees(/OFFER_EXPIRED/));
   await page.shot("lab");

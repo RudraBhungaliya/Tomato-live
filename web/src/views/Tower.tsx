@@ -7,9 +7,9 @@ import type { Overview } from "../types";
 
 function Kpi({ label, value, children }: { label: string; value: ReactNode; children?: ReactNode }) {
   return (
-    <div className="card min-w-36 flex-1 px-4 py-3">
-      <p className="text-[11px] font-medium tracking-wide text-zinc-400">{label}</p>
-      <div className="num mt-0.5 text-2xl font-semibold text-white">{value}</div>
+    <div className="card min-w-36 flex-1 px-4 py-3 backdrop-blur-md">
+      <p className="text-[11px] font-medium tracking-wide text-zinc-300">{label}</p>
+      <div className="num mt-0.5 text-3xl font-semibold text-white">{value}</div>
       <div className="mt-0.5 h-4 truncate text-xs text-zinc-400">{children}</div>
     </div>
   );
@@ -19,7 +19,7 @@ function Legend() {
   const row = "flex items-center gap-2";
   const dot = "size-2.5 rounded-full";
   return (
-    <div className="card pointer-events-auto hidden space-y-1 px-3 py-2 text-xs text-zinc-300 lg:block">
+    <div className="card pointer-events-auto hidden space-y-1 px-3 py-2 backdrop-blur-md text-xs text-zinc-300 lg:block">
       <p className={row}><i className={`${dot} bg-live`} /> Free</p>
       <p className={row}><i className={`${dot} bg-busy`} /> On delivery</p>
       <p className={row}><i className={`${dot} bg-busy outline-2 outline-batch`} /> Two orders, one trip</p>
@@ -40,7 +40,7 @@ function LiveMap({ overview }: { overview: Overview }) {
       {overview.offers.map((offer) => {
         const order = overview.orders.find((o) => o.id === offer.order_id);
         const points = present([at(order && kitchens.get(order.restaurant_id)), at(riders.get(offer.rider_id))]);
-        return points.length === 2 && <Route key={offer.id} points={points} color="#10b981" faint />;
+        return points.length === 2 && <Route key={offer.id} points={points} color="#2fd191" faint />;
       })}
       {overview.orders.map((order) => {
         const home = at({ lat: order.delivery_lat, lng: order.delivery_lng });
@@ -48,7 +48,7 @@ function LiveMap({ overview }: { overview: Overview }) {
         const stops = order.status === "PICKED_UP" ? [rider, home] : [rider, at(kitchens.get(order.restaurant_id)), home];
         return (
           <div key={order.id}>
-            {rider && <Route points={present(stops)} color={order.is_batched ? "#a78bfa" : "#f59e0b"} />}
+            {rider && <Route points={present(stops)} color={order.is_batched ? "#a99bff" : "#ffb347"} />}
             {home && <PlaceMarker at={home} kind="home" label={`Order ${shortId(order.id)}, ${order.status}`} />}
           </div>
         );
@@ -140,10 +140,10 @@ export function Tower(props: { overview: Overview | null; onOpenOrder: (id: stri
 
       <aside
         aria-label="Live events"
-        className="card m-3 flex min-h-64 flex-col lg:absolute lg:inset-y-0 lg:right-0 lg:z-10 lg:w-[19rem]"
+        className="card m-3 flex min-h-64 backdrop-blur-md flex-col lg:absolute lg:inset-y-0 lg:right-0 lg:z-10 lg:w-[19rem]"
       >
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-          <h2 className="font-medium text-white">Live events</h2>
+          <h2 className="font-display text-sm font-medium text-white">Live events</h2>
           <Badge>{stats.delivered_24h} delivered, 24 h</Badge>
         </div>
         <ol className="flex-1 overflow-y-auto">
@@ -159,7 +159,7 @@ export function Tower(props: { overview: Overview | null; onOpenOrder: (id: stri
                 key={event.id}
                 className="flex animate-enter gap-3 border-b border-white/5 px-4 py-2.5"
               >
-                <i className={`mt-1.5 size-2 shrink-0 rounded-full ${DOTS[tone]}`} />
+                <i className={`mt-1.5 size-2 shrink-0 rounded-full shadow-[0_0_8px_currentColor] ${DOTS[tone]}`} />
                 <div className="min-w-0 flex-1">
                   <p className="text-zinc-100">{label}</p>
                   {detail && <p className="truncate text-xs text-zinc-400">{detail}</p>}

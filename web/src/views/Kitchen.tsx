@@ -141,7 +141,7 @@ export function Kitchen(props: {
           const list = orders.filter((o) => statuses.includes(o.status));
           return (
             <section key={title} aria-label={title}>
-              <h2 className="mb-3 flex items-center gap-2 text-base font-medium text-white">
+              <h2 className="font-display mb-3 flex items-center gap-2 text-sm font-medium text-white">
                 {title} <span className="num text-zinc-400">{list.length}</span>
               </h2>
               <ul className="space-y-3">
@@ -157,7 +157,7 @@ export function Kitchen(props: {
               </ul>
               {list.length > SHOWN && <p className="mt-3 text-zinc-400">And {list.length - SHOWN} more</p>}
               {list.length === 0 && (
-                <p className="rounded-xl border border-dashed border-white/10 p-6 text-center text-zinc-400">{hint}</p>
+                <p className="rounded-2xl border border-dashed border-white/15 bg-white/[.03] p-8 text-center text-zinc-400">{hint}</p>
               )}
             </section>
           );
