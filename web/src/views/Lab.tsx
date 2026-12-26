@@ -48,7 +48,8 @@ function TimeoutLab(props: {
 
   const asked = overview?.offers.filter((o) => o.order_id === orderId) ?? [];
   const riderId = asked.some((o) => o.rider_id === picked) ? picked : (asked[0]?.rider_id ?? null);
-  const rider = actors.riders.find((r) => r.id === (riderId ?? offer?.rider_id));
+  // The offer's own rider: `riderId` changes first, and its offer arrives with the next poll.
+  const rider = actors.riders.find((r) => r.id === offer?.rider_id);
   const names = new Map(actors.riders.map((r) => [r.id, riderName(r.name)]));
 
   usePoll(
